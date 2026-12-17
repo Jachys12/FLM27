@@ -546,7 +546,7 @@
 <input id="career-file-import" type="file" accept=".json,application/json" hidden><div class="toast" id="toast"></div><div class="modal-backdrop" id="modal-backdrop"><div class="modal"><div class="modal-head"><b id="modal-title">Info</b><button class="btn primary small" id="match-report-continue" type="button" hidden>Pokračovat →</button><button class="modal-close" id="modal-close">×</button></div><div class="modal-body" id="modal-body"></div></div></div>
 <script>
 (()=>{'use strict';
-const VERSION='0.9.28',SAVE_KEY='flm27_save_v051',PREV_KEY='flm27_save_v050',OLD_KEY='flm27_save_v033';
+const VERSION='0.9.30',SAVE_KEY='flm27_save_v051',PREV_KEY='flm27_save_v050',OLD_KEY='flm27_save_v033';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const money=n=>new Intl.NumberFormat('cs-CZ',{maximumFractionDigits:0}).format(n)+' Kč';
 const mil=n=>(n/1e6).toFixed(2).replace('.',',')+' mil. Kč';
@@ -1673,16 +1673,22 @@ function nextPlayoffFixture(series,root,competition){
  const proposed=String(root?.nextDate||''),date=proposed&&proposed>state.currentDate?proposed:(getDateForPlayoff()||addDaysISO(state.currentDate,1));
  return {...series,homeCode,awayCode,date,gameNumber:gameNo+1,_competition:competition,_postseason:true};
 }
+function isManagedClubFixture(f){
+ if(!f)return false;
+ const codes=new Set(['VSW',String(state?.clubBaseCode||'').toUpperCase()].filter(Boolean));
+ return codes.has(String(f.homeCode||'').toUpperCase())||codes.has(String(f.awayCode||'').toUpperCase());
+}
 function nextUserFixture(){
- if(state.phase==='regular')return state.fixtures.filter(f=>f.division===currentDivision()&&!f.played&&(f.homeCode==='VSW'||f.awayCode==='VSW')).sort((a,b)=>a.date.localeCompare(b.date)||a.round-b.round)[0]||null;
+ if(state.phase==='regular')return state.fixtures.filter(f=>f.division===currentDivision()&&!f.played&&isManagedClubFixture(f)).sort((a,b)=>a.date.localeCompare(b.date)||a.round-b.round)[0]||null;
  if(state.phase==='playoffs'){
-  const hasUser=s=>(s?.homeCode==='VSW'||s?.awayCode==='VSW');
-  let series=state.playoff?.series?.find(s=>!s.done&&hasUser(s));if(series)return nextPlayoffFixture(series,state.playoff,'playoff');
-  series=state.playdown?.series?.find(s=>!s.done&&hasUser(s));if(series)return nextPlayoffFixture(series,state.playdown,'superleaguePlaydown');
+  const hasUser=x=>isManagedClubFixture(x);
+  let series=state.playoff?.series?.find(x=>!x.done&&hasUser(x));if(series)return nextPlayoffFixture(series,state.playoff,'playoff');
+  series=state.playdown?.series?.find(x=>!x.done&&hasUser(x));if(series)return nextPlayoffFixture(series,state.playdown,'superleaguePlaydown');
   const ns=state.nationalPostseason,div=currentDivision();
-  series=ns?.firstLeaguePlaydown?.series?.find(s=>!s.done&&hasUser(s));if(series)return nextPlayoffFixture(series,ns.firstLeaguePlaydown,'leaguePlaydown');
-  series=ns?.groups?.[div]?.series?.find(s=>!s.done&&hasUser(s));if(series)return nextPlayoffFixture(series,ns.groups[div],'nationalPlayoff');
-  series=ns?.barrage?.series?.find(s=>!s.done&&hasUser(s));if(series)return nextPlayoffFixture(series,ns.barrage,'nationalBarrage');
+  series=ns?.firstLeaguePlayoff?.series?.find(x=>!x.done&&hasUser(x));if(series)return nextPlayoffFixture(series,ns.firstLeaguePlayoff,'firstLeaguePlayoff');
+  series=ns?.firstLeaguePlaydown?.series?.find(x=>!x.done&&hasUser(x));if(series)return nextPlayoffFixture(series,ns.firstLeaguePlaydown,'leaguePlaydown');
+  series=ns?.groups?.[div]?.series?.find(x=>!x.done&&hasUser(x));if(series)return nextPlayoffFixture(series,ns.groups[div],'nationalPlayoff');
+  series=ns?.barrage?.series?.find(x=>!x.done&&hasUser(x));if(series)return nextPlayoffFixture(series,ns.barrage,'nationalBarrage');
  }
  return null;
 }
@@ -1729,7 +1735,7 @@ function currentStandings(div=currentDivision()){
 function standingsPositionClass(div,index){if(div===0||div===1){if(index<6)return 'rank-qf';if(index<10)return 'rank-pre';if(index<14)return 'rank-drop';}if(div>=2&&index<8)return 'rank-qf';return '';}
 function standingsLegend(div){const parts=[];if(div===0||div===1){parts.push('<span><i class="legend-swatch qf"></i> Přímé čtvrtfinále</span>','<span><i class="legend-swatch pre"></i> Předkolo</span>','<span><i class="legend-swatch drop"></i> Play-down / baráž</span>');}else parts.push('<span><i class="legend-swatch qf"></i> Postup do play-off (top 8)</span>');return `<div class="standings-legend">${parts.join('')}</div>`;}
 function standingsTable(div){const rows=currentStandings(div);return `${standingsLegend(div)}<div class="table-wrap"><table class="league-standings-table"><thead><tr><th>#</th><th>Klub</th><th title="Zápasy">Z</th><th title="V = výhra v normální době; Vp = výhra v prodloužení nebo nájezdech; Pp = prohra v prodloužení nebo nájezdech; P = prohra v normální době">Bilance V-Vp-Pp-P</th><th>Skóre</th><th>+/-</th><th>Body</th></tr></thead><tbody>${rows.map((r,i)=>{const cls=standingsPositionClass(div,i);return `<tr class="${cls} ${r.code==='VSW'?'user-row':''}"><td><span class="standings-rank-badge ${cls}" aria-label="${i+1}. místo">${i+1}</span></td><td><b>${r.name}</b>${r.code==='VSW'?' <span class="tag good">TVŮJ KLUB</span>':''}</td><td>${r.p}</td><td><b style="font-variant-numeric:tabular-nums">${formatTeamRecord(r)}</b></td><td>${r.gf}:${r.ga}</td><td>${r.gd>0?'+':''}${r.gd}</td><td><b>${r.pts}</b></td></tr>`;}).join('')}</tbody></table></div>`;}
-function renderHome(){const r=state.records,leagueRecord=currentStandings().find(t=>t.code==='VSW'),played=state.fixtures.filter(f=>f.division===currentDivision()&&f.played&&(f.homeCode==='VSW'||f.awayCode==='VSW')).length,table=currentStandings(),pos=table.findIndex(t=>t.code==='VSW')+1,top=state.players.slice().sort((a,b)=>(ratingsVisible()?b.ovr-a.ovr:(Number(b.stats?.p)||0)-(Number(a.stats?.p)||0)||playerStatIndex(b)-playerStatIndex(a))).slice(0,5),recent=recentFormEntries(5);let action=state.seasonDone?'<button class="btn primary" data-action="new-season">Začít další sezónu</button>':'<button class="btn primary" data-action="advance">⏭ Simulovat do dalšího zápasu</button>';return pageHead('CENTRÁLA KLUBU','Přehled',`Řiď ${myClub()}, buduj kádr a doveď klub až na vrchol.`,action)+`<div class="stats-grid grid home-stats-grid">${ratingsVisible()?`${stat('SÍLA SOUPISKY',matchLineupBaseRating('VSW'),'Základní kvalita aktivních hráčů','positive')}${stat('SÍLA S FORMOU A ÚNAVOU',matchLineupRating('VSW'),'Aktuální připravenost na zápas','cyan')}`:`${stat('PRŮMĚR DOVEDNOSTÍ',Math.round(state.players.reduce((n,p)=>n+playerStatIndex(p),0)/Math.max(1,state.players.length)),'Individuální atributy hráčů','positive')}${stat('POČET HRÁČŮ',state.players.length,'A-tým','cyan')}`}${stat('BILANCE',formatTeamRecord(leagueRecord),'Výhry a prohry v soutěži')}${stat('KLUBOVÝ ROZPOČET',mil(state.budget),'Dostupné prostředky','positive')}${stat('POSTAVENÍ V LIZE',pos?`${pos}. místo`:'—',`${played}/${regularRoundCount(currentDivision())} odehraných kol`)}</div><section class="card section-gap" style="padding:11px 14px;display:flex;align-items:center;justify-content:space-between;gap:12px"><div><div class="card-kicker">MANAŽERSKÁ SMLOUVA</div><div class="card-title">${state.managerContract?.years??0} sezon do vypršení</div></div><span class="tag ${state.managerContract?.years<=1?'warn':'good'}">${state.managerContract?.years<=1?'Blíží se konec':'Platná smlouva'}</span><button class="btn small subtle" data-page="club">Detail smlouvy</button></section><div class="dashboard-grid"><section class="card"><div class="card-head"><div><div class="card-kicker">MATCH CENTRE</div><div class="card-title">Další utkání</div></div><span class="tag ${state.phase==='playoffs'?'warn':'good'}">${state.phase==='playoffs'?`PLAY-OFF · TÝDEN ${state.playoff?.week||12}`:`KOLO ${state.week}/${regularRoundCount(currentDivision())}`}</span></div><div class="card-body">${matchCard()}<div class="form-row" style="margin-top:11px"><span class="tag">Tři útočné/obranné lajny</span><span class="tag">${gameLineup().skaters.length}/15 hráčů</span><span class="tag">${state.teamMorale}% morálka</span></div></div></section><section class="card"><div class="card-head"><div><div class="card-kicker">SQUAD OVERVIEW</div><div class="card-title">Nejlepší hráči týmu</div></div><button class="btn small subtle" data-page="roster">Celá soupiska →</button></div><div class="card-body">${top.map(p=>`<div class="list-row"><div class="avatar">${initials(p.name)}</div><div class="row-main"><div class="row-name${p.loanParentCode?' loan-player-name':''}">${p.name}</div><div class="row-sub">${POS_NAMES[p.pos]} · ${p.age} let</div></div><span class="rating">${ratingsVisible()?p.ovr:playerQuickStats(p)}</span></div>`).join('')}</div></section></div><div class="lower-grid"><section class="card"><div class="card-head"><div><div class="card-kicker">RECENT FORM</div><div class="card-title">Poslední výsledky</div></div><button class="btn small subtle" data-page="calendar">Kalendář →</button></div><div class="card-body">${recent.length?recent.map(h=>`<div class="list-row"><div class="avatar">${h.result==='V'?'V':'P'}</div><div class="row-main"><div class="row-name">${h.opponent}</div><div class="row-sub">${h.round} · ${h.date||'Sezóna '+state.season}</div></div><div class="row-value">${h.gf}:${h.ga}${resSuffix(h)}<small>${h.result==='V'?'VÍTĚZSTVÍ':'PORÁŽKA'}${resSuffix(h).toUpperCase()}</small></div></div>`).join(''):'<div class="empty">Zatím nebyl odehrán žádný zápas.</div>'}</div></section><section class="card"><div class="card-head"><div><div class="card-kicker">CLUB NEWS</div><div class="card-title">Novinky z klubu</div></div><button class="btn small subtle" data-page="news">Všechny zprávy · ${state.news.length} →</button></div><div class="card-body">${state.news.slice(-5).map((n,i)=>newsRow(n,state.news.length-5+i)).reverse().join('')||'<div class="empty">Zatím nemáš žádné zprávy.</div>'}</div></section></div><section class="card section-gap"><div class="card-head"><div><div class="card-kicker">LEAGUE SNAPSHOT</div><div class="card-title">Tabulka · ${DIV_NAMES[currentDivision()]}</div></div><button class="btn small subtle" data-page="league">Kompletní liga →</button></div><div class="card-body">${standingsTable(currentDivision())}</div></section>`;}
+function renderHome(){const r=state.records,leagueRecord=currentStandings().find(t=>t.code==='VSW'),played=state.fixtures.filter(f=>f.division===currentDivision()&&f.played&&(f.homeCode==='VSW'||f.awayCode==='VSW')).length,table=currentStandings(),pos=table.findIndex(t=>t.code==='VSW')+1,top=state.players.slice().sort((a,b)=>(ratingsVisible()?b.ovr-a.ovr:(Number(b.stats?.p)||0)-(Number(a.stats?.p)||0)||playerStatIndex(b)-playerStatIndex(a))).slice(0,5),recent=recentFormEntries(5);let action=state.seasonDone?'<button class="btn primary" data-action="new-season">Začít další sezónu</button>':(liveMatchState&&!liveMatchState.started&&!liveMatchState.scoreCommitted?'<button class="btn primary" data-action="live-match-resume">↩ Pokračovat v připraveném zápase</button>':'<button class="btn primary" data-action="advance">⏭ Simulovat do dalšího zápasu</button>');return pageHead('CENTRÁLA KLUBU','Přehled',`Řiď ${myClub()}, buduj kádr a doveď klub až na vrchol.`,action)+`<div class="stats-grid grid home-stats-grid">${ratingsVisible()?`${stat('SÍLA SOUPISKY',matchLineupBaseRating('VSW'),'Základní kvalita aktivních hráčů','positive')}${stat('SÍLA S FORMOU A ÚNAVOU',matchLineupRating('VSW'),'Aktuální připravenost na zápas','cyan')}`:`${stat('PRŮMĚR DOVEDNOSTÍ',Math.round(state.players.reduce((n,p)=>n+playerStatIndex(p),0)/Math.max(1,state.players.length)),'Individuální atributy hráčů','positive')}${stat('POČET HRÁČŮ',state.players.length,'A-tým','cyan')}`}${stat('BILANCE',formatTeamRecord(leagueRecord),'Výhry a prohry v soutěži')}${stat('KLUBOVÝ ROZPOČET',mil(state.budget),'Dostupné prostředky','positive')}${stat('POSTAVENÍ V LIZE',pos?`${pos}. místo`:'—',`${played}/${regularRoundCount(currentDivision())} odehraných kol`)}</div><section class="card section-gap" style="padding:11px 14px;display:flex;align-items:center;justify-content:space-between;gap:12px"><div><div class="card-kicker">MANAŽERSKÁ SMLOUVA</div><div class="card-title">${state.managerContract?.years??0} sezon do vypršení</div></div><span class="tag ${state.managerContract?.years<=1?'warn':'good'}">${state.managerContract?.years<=1?'Blíží se konec':'Platná smlouva'}</span><button class="btn small subtle" data-page="club">Detail smlouvy</button></section><div class="dashboard-grid"><section class="card"><div class="card-head"><div><div class="card-kicker">MATCH CENTRE</div><div class="card-title">Další utkání</div></div><span class="tag ${state.phase==='playoffs'?'warn':'good'}">${state.phase==='playoffs'?`PLAY-OFF · TÝDEN ${state.playoff?.week||12}`:`KOLO ${state.week}/${regularRoundCount(currentDivision())}`}</span></div><div class="card-body">${matchCard()}<div class="form-row" style="margin-top:11px"><span class="tag">Tři útočné/obranné lajny</span><span class="tag">${gameLineup().skaters.length}/15 hráčů</span><span class="tag">${state.teamMorale}% morálka</span></div></div></section><section class="card"><div class="card-head"><div><div class="card-kicker">SQUAD OVERVIEW</div><div class="card-title">Nejlepší hráči týmu</div></div><button class="btn small subtle" data-page="roster">Celá soupiska →</button></div><div class="card-body">${top.map(p=>`<div class="list-row"><div class="avatar">${initials(p.name)}</div><div class="row-main"><div class="row-name${p.loanParentCode?' loan-player-name':''}">${p.name}</div><div class="row-sub">${POS_NAMES[p.pos]} · ${p.age} let</div></div><span class="rating">${ratingsVisible()?p.ovr:playerQuickStats(p)}</span></div>`).join('')}</div></section></div><div class="lower-grid"><section class="card"><div class="card-head"><div><div class="card-kicker">RECENT FORM</div><div class="card-title">Poslední výsledky</div></div><button class="btn small subtle" data-page="calendar">Kalendář →</button></div><div class="card-body">${recent.length?recent.map(h=>`<div class="list-row"><div class="avatar">${h.result==='V'?'V':'P'}</div><div class="row-main"><div class="row-name">${h.opponent}</div><div class="row-sub">${h.round} · ${h.date||'Sezóna '+state.season}</div></div><div class="row-value">${h.gf}:${h.ga}${resSuffix(h)}<small>${h.result==='V'?'VÍTĚZSTVÍ':'PORÁŽKA'}${resSuffix(h).toUpperCase()}</small></div></div>`).join(''):'<div class="empty">Zatím nebyl odehrán žádný zápas.</div>'}</div></section><section class="card"><div class="card-head"><div><div class="card-kicker">CLUB NEWS</div><div class="card-title">Novinky z klubu</div></div><button class="btn small subtle" data-page="news">Všechny zprávy · ${state.news.length} →</button></div><div class="card-body">${state.news.slice(-5).map((n,i)=>newsRow(n,state.news.length-5+i)).reverse().join('')||'<div class="empty">Zatím nemáš žádné zprávy.</div>'}</div></section></div><section class="card section-gap"><div class="card-head"><div><div class="card-kicker">LEAGUE SNAPSHOT</div><div class="card-title">Tabulka · ${DIV_NAMES[currentDivision()]}</div></div><button class="btn small subtle" data-page="league">Kompletní liga →</button></div><div class="card-body">${standingsTable(currentDivision())}</div></section>`;}
 function playerValue(p){
  if(gameDifficulty()!=='arcade')return playerValueByAttributes(p);
  const rating=clamp(Number(p.ovr)||50,40,99),age=Number(p.age)||25,potential=clamp((Number(p.pot)||rating)-rating,0,25);
@@ -2495,13 +2501,19 @@ function uniqueSeries(list){
  });return [...map.values()];
 }
 function completeUnplayedLeagueFixtures(){(state.fixtures||[]).filter(f=>!f.played).sort((a,b)=>a.date.localeCompare(b.date)||a.division-b.division).forEach(f=>simulateAiFixture(f));}
-function makeNationalGroupPostseason(div){
+function makeNationalGroupPostseason(div,date=addDaysISO(state.currentDate,1)){
  const table=currentStandings(div),top=table.slice(0,8).map(x=>x.code),region=div===2?'Východ':'Západ';
- return {division:div,region,stage:'quarterfinals',roundIndex:0,roundName:`Čtvrtfinále · ${region}`,nextDate:addDaysISO(state.currentDate,7),seedOrder:top,seedRanks:Object.fromEntries(table.map((x,i)=>[x.code,i+1])),series:makeCompetitionSeries(`NL${div}`,0,[[top[0],top[7]],[top[3],top[4]],[top[1],top[6]],[top[2],top[5]]],3),allSeries:[],championCode:null,runnerUpCode:null,championRank:null,runnerUpRank:null};
+ return {division:div,region,stage:'quarterfinals',roundIndex:0,roundName:`Čtvrtfinále · ${region}`,nextDate:date,seedOrder:top,seedRanks:Object.fromEntries(table.map((x,i)=>[x.code,i+1])),series:makeCompetitionSeries(`NL${div}`,0,[[top[0],top[7]],[top[3],top[4]],[top[1],top[6]],[top[2],top[5]]],3),allSeries:[],championCode:null,runnerUpCode:null,championRank:null,runnerUpRank:null};
 }
-function initNationalPostseason(){
- const table=currentStandings(1),codes=table.map(x=>x.code),seedRanks=Object.fromEntries(table.map((x,i)=>[x.code,i+1]));
- state.nationalPostseason={groups:{2:makeNationalGroupPostseason(2),3:makeNationalGroupPostseason(3)},firstLeaguePlayoff:currentDivision()===0?makeDivisionPlayoffRoot(1,addDaysISO(state.currentDate,1)):null,firstLeaguePlaydown:{stage:'round1',roundName:'1. liga · play-down',roundIndex:0,nextDate:addDaysISO(state.currentDate,7),seedRanks,series:makeCompetitionSeries('1LPD',0,[[codes[10],codes[13]],[codes[11],codes[12]]],4),allSeries:[],directRelegated:[],winners:[]},barrage:{stage:'waiting',roundName:'Baráž o 1. ligu',roundIndex:0,nextDate:null,series:[],allSeries:[],results:[]},nextDate:addDaysISO(state.currentDate,7)};
+function initNationalPostseason(date=addDaysISO(state.currentDate,1)){
+ const firstLeaguePlaydown=makeFirstLeaguePlaydownRoot(date);
+ state.nationalPostseason={
+  groups:{2:makeNationalGroupPostseason(2,date),3:makeNationalGroupPostseason(3,date)},
+  firstLeaguePlayoff:makeDivisionPlayoffRoot(1,date),
+  firstLeaguePlaydown,
+  barrage:{stage:'waiting',roundName:'Baráž o 1. ligu',roundIndex:0,nextDate:null,series:[],allSeries:[],results:[]},
+  nextDate:date
+ };
 }
 function makeDivisionPlayoffRoot(div,date=addDaysISO(state.currentDate,1)){
  const table=currentStandings(div),seedOrder=table.slice(0,10).map(x=>x.code);if(seedOrder.length<10)return null;
@@ -2583,6 +2595,7 @@ function advanceCompletedPostseasonRoots(){
  Object.values(ns?.groups||{}).forEach(group=>{changed=finish(group,()=>advanceNationalGroupRound(group))||changed;});
  changed=finish(ns?.barrage,()=>finishNationalBarrage(ns))||changed;
  if(ns?.barrage?.stage==='waiting')changed=startNationalBarrageIfReady(ns,state.currentDate)||changed;
+ changed=startSuperleagueBarrageIfReady(state.currentDate)||changed;
  return changed;
 }
 function completePostseasonIfDone(){
@@ -2594,50 +2607,54 @@ function completePostseasonIfDone(){
  return true;
 }
 function ensurePostseasonRoots(date=state.currentDate){
- if(!state)return false;const firstDate=addDaysISO(String(date||state.currentDate),1),div=currentDivision();
+ if(!state)return false;
+ const firstDate=addDaysISO(String(date||state.currentDate),1);
  if(!state.postseasonStartedDate)state.postseasonStartedDate=String(state.currentDate||date||'');
- if([0,1].includes(div)){
-  if(!state.playoff||Number(state.playoff.division)!==Number(div))state.playoff=makeDivisionPlayoffRoot(div,firstDate);
-  else if(state.playoff.division==null)state.playoff.division=div;
- }
- if(!state.playdown)state.playdown=makeSuperleaguePlaydownRoot(firstDate);
- if(!state.nationalPostseason)state.nationalPostseason={groups:{},firstLeaguePlaydown:null,barrage:null,nextDate:firstDate};
+ if(!state.nationalPostseason||typeof state.nationalPostseason!=='object')state.nationalPostseason={groups:{},firstLeaguePlayoff:null,firstLeaguePlaydown:null,barrage:null,nextDate:firstDate};
  const ns=state.nationalPostseason;ns.groups=ns.groups&&typeof ns.groups==='object'?ns.groups:{};
- if(div===0&&(!ns.firstLeaguePlayoff||Number(ns.firstLeaguePlayoff.division)!==1))ns.firstLeaguePlayoff=makeDivisionPlayoffRoot(1,firstDate);
+ // Migrate old saves where state.playoff held the user's 1. ligy bracket.
+ if(state.playoff&&Number(state.playoff.division)===1&&(!ns.firstLeaguePlayoff||ns.firstLeaguePlayoff.stage==='done'&&state.playoff.stage!=='done')){
+  ns.firstLeaguePlayoff=state.playoff;
+ }
+ // From this version on, state.playoff is always the Superliga bracket.
+ if(!state.playoff||Number(state.playoff.division)!==0){
+  state.playoff=makeDivisionPlayoffRoot(0,firstDate);
+ }
+ if(state.playoff)state.playoff.division=0;
+ if(!state.playdown)state.playdown=makeSuperleaguePlaydownRoot(firstDate);
+ if(!ns.firstLeaguePlayoff||Number(ns.firstLeaguePlayoff.division)!==1){
+  ns.firstLeaguePlayoff=makeDivisionPlayoffRoot(1,firstDate);
+ }
+ if(ns.firstLeaguePlayoff)ns.firstLeaguePlayoff.division=1;
+ [2,3].forEach(d=>{if(!ns.groups[d])ns.groups[d]=makeNationalGroupPostseason(d,firstDate);});
+ if(!ns.firstLeaguePlaydown)ns.firstLeaguePlaydown=makeFirstLeaguePlaydownRoot(firstDate);
+ if(!ns.barrage)ns.barrage={stage:'waiting',roundName:'Baráž o 1. ligu',roundIndex:0,nextDate:null,series:[],allSeries:[],results:[]};
  const validPostseasonCodes=new Set((state.leagueTeams||[]).flat().map(x=>String(x?.code||'')).filter(Boolean));
  const hasBrokenPostseasonMatch=root=>(root?.series||[]).some(x=>!x||!validPostseasonCodes.has(String(x.homeCode||''))||!validPostseasonCodes.has(String(x.awayCode||''))||x.homeCode===x.awayCode);
- [2,3].forEach(d=>{if(!ns.groups[d])ns.groups[d]=makeNationalGroupPostseason(d);});
- if(!ns.firstLeaguePlaydown)ns.firstLeaguePlaydown=makeFirstLeaguePlaydownRoot(firstDate);
- if(ns.firstLeaguePlayoff&&ns.firstLeaguePlayoff.stage!=='done'&&(!Array.isArray(ns.firstLeaguePlayoff.series)||!ns.firstLeaguePlayoff.series.length||hasBrokenPostseasonMatch(ns.firstLeaguePlayoff))){const old=ns.firstLeaguePlayoff;ns.firstLeaguePlayoff=rebuildDivisionPlayoffRoot(old,1,firstDate)||makeDivisionPlayoffRoot(1,firstDate);addNews('Rozpis play-off 1. ligy byl automaticky obnoven.');}
- if(!ns.barrage)ns.barrage={stage:'waiting',roundName:'Baráž o 1. ligu',roundIndex:0,nextDate:null,series:[],allSeries:[],results:[]};
- // Recover an interrupted save where a completed series was stored before its next round was created.
- advanceCompletedPostseasonRoots();
- // Rebuild an active but empty competition round instead of leaving its teams permanently stuck in a bracket.
+ if(ns.firstLeaguePlayoff&&ns.firstLeaguePlayoff.stage!=='done'&&(!Array.isArray(ns.firstLeaguePlayoff.series)||!ns.firstLeaguePlayoff.series.length||hasBrokenPostseasonMatch(ns.firstLeaguePlayoff))){
+  const old=ns.firstLeaguePlayoff;ns.firstLeaguePlayoff=rebuildDivisionPlayoffRoot(old,1,firstDate)||makeDivisionPlayoffRoot(1,firstDate);if(!old?.series?.length)addNews('Rozpis play-off 1. ligy byl automaticky obnoven.');
+ }
  if(state.playoff&&state.playoff.stage!=='done'&&(!Array.isArray(state.playoff.series)||!state.playoff.series.length||hasBrokenPostseasonMatch(state.playoff))){
   const invalidSeeds=!(Array.isArray(state.playoff.seedOrder)&&state.playoff.seedOrder.length>=10&&state.playoff.seedOrder.every(c=>validPostseasonCodes.has(String(c))));
   const recovery=invalidSeeds?{...state.playoff,stage:'playin',roundIndex:0,roundName:'Předkolo',seedOrder:null,seedRanks:null,allSeries:[]}:state.playoff;
-  state.playoff=rebuildDivisionPlayoffRoot(recovery,Number(state.playoff.division??div),firstDate)||{...state.playoff,stage:'done',series:[]};
-  addNews('Rozpis play-off byl automaticky obnoven, protože uložené kolo neobsahovalo platné zápasy.');
+  state.playoff=rebuildDivisionPlayoffRoot(recovery,0,firstDate)||{...state.playoff,stage:'done',series:[]};state.playoff.division=0;
+  addNews('Rozpis play-off Superligy byl automaticky obnoven, protože uložené kolo neobsahovalo platné zápasy.');
  }
- if(state.playdown&&state.playdown.stage!=='done'&&(!Array.isArray(state.playdown.series)||!state.playdown.series.length||hasBrokenPostseasonMatch(state.playdown))){
-  const fresh=makeSuperleaguePlaydownRoot(firstDate);if(fresh)state.playdown=fresh;else state.playdown.stage='done';
-  addNews('Neúplný rozpis play-down byl automaticky obnoven.');
- }
- if(ns.firstLeaguePlaydown&&ns.firstLeaguePlaydown.stage!=='done'&&(!Array.isArray(ns.firstLeaguePlaydown.series)||!ns.firstLeaguePlaydown.series.length||hasBrokenPostseasonMatch(ns.firstLeaguePlaydown))){
-  ns.firstLeaguePlaydown=makeFirstLeaguePlaydownRoot(firstDate)||{...ns.firstLeaguePlaydown,stage:'done',series:[]};
-  addNews('Rozpis play-down 1. ligy byl automaticky obnoven.');
- }
- [2,3].forEach(d=>{const group=ns.groups[d];if(group&&group.stage!=='done'&&(!Array.isArray(group.series)||!group.series.length||hasBrokenPostseasonMatch(group))){ns.groups[d]=makeNationalGroupPostseason(d)||{...group,stage:'done',series:[]};addNews(`Rozpis play-off Národní ligy (${d===2?'východ':'západ'}) byl automaticky obnoven.`);}});
+ if(state.playdown&&state.playdown.stage!=='done'&&(!Array.isArray(state.playdown.series)||!state.playdown.series.length||hasBrokenPostseasonMatch(state.playdown))){const fresh=makeSuperleaguePlaydownRoot(firstDate);if(fresh)state.playdown=fresh;else state.playdown.stage='done';addNews('Neúplný rozpis play-down Superligy byl automaticky obnoven.');}
+ if(ns.firstLeaguePlaydown&&ns.firstLeaguePlaydown.stage!=='done'&&(!Array.isArray(ns.firstLeaguePlaydown.series)||!ns.firstLeaguePlaydown.series.length||hasBrokenPostseasonMatch(ns.firstLeaguePlaydown))){ns.firstLeaguePlaydown=makeFirstLeaguePlaydownRoot(firstDate)||{...ns.firstLeaguePlaydown,stage:'done',series:[]};addNews('Rozpis play-down 1. ligy byl automaticky obnoven.');}
+ [2,3].forEach(d=>{const group=ns.groups[d];if(group&&group.stage!=='done'&&(!Array.isArray(group.series)||!group.series.length||hasBrokenPostseasonMatch(group))){ns.groups[d]=makeNationalGroupPostseason(d,firstDate)||{...group,stage:'done',series:[]};addNews(`Rozpis play-off Národní ligy (${d===2?'východ':'západ'}) byl automaticky obnoven.`);}});
  if(ns.barrage?.stage==='round1'&&(!Array.isArray(ns.barrage.series)||!ns.barrage.series.length||hasBrokenPostseasonMatch(ns.barrage))){ns.barrage.stage='waiting';ns.barrage.series=[];ns.barrage.nextDate=null;}
+ // Recover completed rounds saved just before a follow-up round was generated.
+ advanceCompletedPostseasonRoots();
  const roots=[state.playoff,state.playdown,ns.firstLeaguePlayoff,ns.firstLeaguePlaydown,ns.barrage,...Object.values(ns.groups)];
- roots.forEach(root=>{if(!root||root.stage==='done'||root.stage==='waiting')return;const d=String(root.nextDate||'');if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||d<=state.currentDate)root.nextDate=firstDate;});
+ roots.forEach(root=>{if(!root||root.stage==='done'||root.stage==='waiting'||root.stage==='barrageWaiting')return;const d=String(root.nextDate||'');if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||d<=state.currentDate)root.nextDate=firstDate;});
  ns.nextDate=ns.nextDate||firstDate;
  advanceCompletedPostseasonRoots();completePostseasonIfDone();
  return true;
 }
 function postseasonRootEntries(includeCompleted=false){
  const ns=state?.nationalPostseason,entries=[];const add=(root,key,division)=>{if(root&&(includeCompleted||(root.stage!=='done'&&(root.series||[]).some(x=>x&&!x.done))))entries.push({root,key,division});};
- add(state?.playoff,'playoff',Number(state?.playoff?.division??currentDivision()));add(state?.playdown,'superleaguePlaydown',0);add(ns?.firstLeaguePlayoff,'firstLeaguePlayoff',1);add(ns?.firstLeaguePlaydown,'leaguePlaydown',1);
+ add(state?.playoff,'playoff',0);add(state?.playdown,'superleaguePlaydown',0);add(ns?.firstLeaguePlayoff,'firstLeaguePlayoff',1);add(ns?.firstLeaguePlaydown,'leaguePlaydown',1);
  Object.entries(ns?.groups||{}).forEach(([d,root])=>add(root,`nationalPlayoff:${d}`,Number(d)));add(ns?.barrage,'nationalBarrage',null);
  return entries;
 }
@@ -2672,44 +2689,58 @@ function pruneDuplicateActiveSeries(){
 }
 function createPlayoff(){
  completeUnplayedLeagueFixtures();
- const div=currentDivision(),firstDate=addDaysISO(state.currentDate,1);
+ const firstDate=addDaysISO(state.currentDate,1);
  state.postseasonStartedDate=firstDate;state.postseasonSafetyRepairDone=false;
- state.playoff=[0,1].includes(div)?makeDivisionPlayoffRoot(div,firstDate):null;
+ state.playoff=makeDivisionPlayoffRoot(0,firstDate);
  state.playdown=makeSuperleaguePlaydownRoot(firstDate);
- initNationalPostseason();
+ initNationalPostseason(firstDate);
  state.phase='playoffs';
- if(div===0)addNews(`Základní část Livesport Superligy skončila. Prvních šest týmů postupuje přímo do čtvrtfinále, týmy na 7.–10. místě hrají předkolo a poslední čtyři play-down.`);
- else if(div===1)addNews(`Základní část 1. ligy skončila. Nejlepších deset týmů hraje play-off; poslední čtyři čeká play-down na čtyři vítězné a následná baráž.`);
- else addNews(`Základní část Národní ligy ${div===2?'východ':'západ'} skončila. Osm nejlepších týmů postupuje do skupinového play-off na tři vítězné.`);
+ const div=currentDivision();
+ addNews(`Základní části všech soutěží skončily. Současně začíná play-off Superligy, 1. ligy a obou skupin Národní ligy; rozběhnou se také příslušná play-down a baráže.`);
+ if(div===0)addNews(`Tvůj klub hraje v Livesport Superlize. Prvních šest týmů postupuje přímo do čtvrtfinále, týmy na 7.–10. místě hrají předkolo a poslední čtyři play-down.`);
+ else if(div===1)addNews(`Tvůj klub hraje v 1. lize. Vítěz play-off postupuje přímo do Superligy a poražený finalista hraje baráž o Superligu.`);
+ else addNews(`Tvůj klub hraje Národní ligu ${div===2?'východ':'západ'}. Vítěz skupiny postupuje přímo do 1. ligy, poražený finalista jde do baráže.`);
  return true;
 }
 function makeSeries(pairs,winsNeeded=4){const roundIndex=state.playoff?.roundIndex??0;return makeCompetitionSeries('PO',roundIndex,pairs,winsNeeded);}
 function playoffRoundDone(){return (state.playoff.series||[]).every(s=>s.done);}
 function seriesWinner(s){reconcileSeries(s);if(s?.cancelled&&s.forfeitWinner)return s.forfeitWinner;return s.winsHome===s.winsAway?null:(s.winsHome>s.winsAway?s.homeCode:s.awayCode);}
-function finishPlayoffRound(po=state.playoff){if(!po||!po.series?.length)return;const winners=po.series.map(seriesWinner),roundDone=copySeriesList(po.series);po.allSeries.push(...roundDone);
+function finishPlayoffRound(po=state.playoff){
+ if(!po||!po.series?.length)return;
+ const winners=po.series.map(seriesWinner),roundDone=copySeriesList(po.series);po.allSeries=po.allSeries||[];po.allSeries.push(...roundDone);
  const leagueWins=po.division===1?3:4;
  if(po.stage==='playin'){
   const rankOf=c=>po.seedOrder.indexOf(c),bySeed=winners.slice().sort((a,b)=>rankOf(a)-rankOf(b));
   po.stage='quarterfinals';po.roundIndex=1;po.roundName='Čtvrtfinále';po.series=makeCompetitionSeries(`PO${po.division||0}`,1,[[po.seedOrder[0],bySeed[1]],[po.seedOrder[1],bySeed[0]],[po.seedOrder[2],po.seedOrder[5]],[po.seedOrder[3],po.seedOrder[4]]],leagueWins);
-  addNews('Předkolo skončilo. Šest nejlepších týmů základní části a dva postupující tvoří čtvrtfinálovou osmičku.');
+  addNews(`Předkolo ${po.division===1?'1. ligy':'Superligy'} skončilo. Začíná čtvrtfinále.`);
  }else if(po.stage==='quarterfinals'){
-  po.stage='semifinals';po.roundIndex=2;po.roundName='Semifinále';po.series=makeCompetitionSeries(`PO${po.division||0}`,2,[[winners[0],winners[1]],[winners[2],winners[3]]],leagueWins);addNews('Čtvrtfinále je dokončeno. Začíná semifinále.');
+  po.stage='semifinals';po.roundIndex=2;po.roundName='Semifinále';po.series=makeCompetitionSeries(`PO${po.division||0}`,2,[[winners[0],winners[1]],[winners[2],winners[3]]],leagueWins);addNews(`Čtvrtfinále ${po.division===1?'1. ligy':'Superligy'} je dokončeno. Začíná semifinále.`);
  }else if(po.stage==='semifinals'){
-  po.stage='final';po.roundIndex=3;po.roundName=po.division===0?'Superfinále':'Finále';po.series=makeCompetitionSeries(`PO${po.division||0}`,3,[[winners[0],winners[1]]],po.division===0?1:3);addNews(po.division===0?'Semifinále je za námi. O titul rozhodne jediné Superfinále.':'Semifinále skončilo. Finále 1. ligy se hraje na tři vítězné zápasy.');
+  po.stage='final';po.roundIndex=3;po.roundName=po.division===0?'Superfinále':'Finále';po.series=makeCompetitionSeries(`PO${po.division||0}`,3,[[winners[0],winners[1]]],po.division===0?1:3);addNews(po.division===0?'Semifinále Superligy je za námi. O titul rozhodne jediné Superfinále.':'Semifinále 1. ligy skončilo. Finále se hraje na tři vítězné zápasy.');
  }else if(po.stage==='final'){
-  po.champion=winners[0];po.runnerUp=po.series[0]?.homeCode===winners[0]?po.series[0]?.awayCode:po.series[0]?.homeCode;po.stage='done';po.series=[];
+  const finalSeries=po.series[0];po.champion=winners[0];po.runnerUp=finalSeries?.homeCode===winners[0]?finalSeries?.awayCode:finalSeries?.homeCode;po.championCode=po.champion;po.runnerUpCode=po.runnerUp;po.stage='done';po.series=[];
   if(po.division===0){state.champion=winners[0];const bracket=copySeriesList(po.allSeries);addNewsDetail('Mistrovský titul',`${getTeam(state.champion).name} získává mistrovský titul sezóny ${state.season}/${state.season+1}. V detailu zprávy najdeš kompletní pavouk play-off.`,{champion:state.champion,bracket},'championship');settleSponsorSeasonBonuses();}
-  else addNews(`${getTeam(winners[0]).name} vyhrává play-off 1. ligy.`);
+  else {po.directPromotedCode=po.championCode;addNews(`${getTeam(po.championCode).name} vyhrává play-off 1. ligy a přímo postupuje do Livesport Superligy. ${getTeam(po.runnerUpCode).name} jako poražený finalista postupuje do baráže o Superligu.`);}
  }
 }
+function startSuperleagueBarrageIfReady(date=state.currentDate){
+ const pd=state.playdown,po=state.nationalPostseason?.firstLeaguePlayoff;
+ if(!pd||pd.stage!=='barrageWaiting'||!pd.barrageSurvivor||po?.stage!=='done'||!po.runnerUpCode)return false;
+ pd.challenger=po.runnerUpCode;pd.stage='barrage';pd.roundName='Baráž o Livesport Superligu';pd.roundIndex=2;
+ pd.series=makeCompetitionSeries('SLPD',2,[[pd.barrageSurvivor,pd.challenger]],3);pd.nextDate=addDaysISO(String(date||state.currentDate),7);
+ addNews(`${getTeam(pd.barrageSurvivor).name} se utká v baráži o Livesport Superligu s ${getTeam(pd.challenger).name}, poraženým finalistou play-off 1. ligy.`);
+ return true;
+}
 function advancePlaydownRound(){
- const pd=state.playdown;if(!pd||pd.series.some(s=>!s.done))return;
+ const pd=state.playdown;if(!pd||!pd.series?.length||pd.series.some(s=>!s.done))return;
  const winners=pd.series.map(seriesWinner),losers=pd.series.map(s=>s.homeCode===seriesWinner(s)?s.awayCode:s.homeCode);
- pd.allSeries.push(...pd.series.map(s=>({...s,games:[...(s.games||[])]})));
+ pd.allSeries=pd.allSeries||[];pd.allSeries.push(...pd.series.map(s=>({...s,games:[...(s.games||[])]})));
  if(pd.stage==='round1'){
-  pd.safeTeams=winners;pd.stage='round2';pd.roundName='Play-down · 2. kolo';pd.series=makeCompetitionSeries('SLPD',1,[[losers[0],losers[1]]],4);addNews('První kolo play-down skončilo. Vítězové se zachránili, poražení hrají o přímé udržení a baráž.');
+  pd.safeTeams=winners;pd.stage='round2';pd.roundName='Play-down · 2. kolo';pd.series=makeCompetitionSeries('SLPD',1,[[losers[0],losers[1]]],4);addNews('První kolo play-down Superligy skončilo. Vítězové se zachránili, poražení hrají o přímé udržení a baráž.');
  }else if(pd.stage==='round2'){
-  pd.relegated=losers[0];pd.stage='barrage';pd.roundName='Baráž o Livesport Superligu';const challenger=currentStandings(1)[1]?.code||currentStandings(1)[0]?.code||'VSW';pd.challenger=challenger;pd.series=makeCompetitionSeries('SLPD',2,[[winners[0],challenger]],3);addNews(`${getTeam(pd.relegated).name} přímo sestupuje. ${getTeam(winners[0]).name} čeká baráž proti ${getTeam(challenger).name}.`);
+  pd.relegated=losers[0];pd.barrageSurvivor=winners[0];pd.stage='barrageWaiting';pd.roundName='Čeká se na finalistu 1. ligy';pd.series=[];pd.nextDate=null;
+  addNews(`${getTeam(pd.relegated).name} přímo sestupuje z Livesport Superligy. ${getTeam(pd.barrageSurvivor).name} čeká na poraženého finalistu play-off 1. ligy pro baráž.`);
+  startSuperleagueBarrageIfReady(state.currentDate);
  }else if(pd.stage==='barrage'){
   pd.barrageWinner=winners[0];pd.barrageLoser=losers[0];pd.stage='done';addNews(`${getTeam(pd.barrageWinner).name} ${pd.barrageWinner===pd.challenger?'vybojoval postup do':'obhájil místo v'} Livesport Superlize v baráži.`);
  }
@@ -2845,6 +2876,7 @@ function simulatePlayoffWeek(shouldStop=null,scheduledDate=null){
  if(state.playoff&&state.playoff.stage!=='done'&&state.playoff.series?.length){userReport=simulateSeriesSet(state.playoff.series,state.playoff.roundName,date,shouldStop,teamsUsed);if(!stopped()&&playoffRoundDone()&&!rootHasPendingLiveResult(state.playoff))finishPlayoffRound();}
  if(!stopped()&&state.playdown&&state.playdown.stage!=='done'&&state.playdown.series?.length){const rep=simulateSeriesSet(state.playdown.series,state.playdown.roundName,date,shouldStop,teamsUsed);if(rep)userReport=rep;if(!stopped()&&state.playdown.series.every(s=>s.done)&&!rootHasPendingLiveResult(state.playdown))advancePlaydownRound();}
  if(!stopped()){const rep=simulateNationalPostseasonWeek(shouldStop,date,teamsUsed);if(rep)userReport=rep;}
+ if(!stopped())startSuperleagueBarrageIfReady(date);
  if(state.playoff)state.playoff.week=(state.playoff.week||0)+1;
  const poDone=!state.playoff||state.playoff.stage==='done',pdDone=!state.playdown||state.playdown.stage==='done',nlDone=nationalPostseasonDone();
  if(!stopped()&&poDone&&pdDone&&nlDone&&!postseasonRootsForMatchResults().some(rootHasPendingLiveResult)){state.phase='completed';state.seasonDone=true;settleSponsorSeasonBonuses();addNews('Všechny soutěže a baráže byly dokončeny. Sezóna je uzavřena.');}
@@ -3025,7 +3057,7 @@ function simulateToDate(target){
  if(state.phase==='playoffs'){ensurePostseasonRoots(state.currentDate);pruneDuplicateActiveSeries();if(state.seasonDone){save();render();return;}}
  const next=nextUserFixture(),issues=incompleteLineupDetails();
  const overdueUserFixture=state.phase==='regular'&&(state.fixtures||[]).some(f=>!f.played&&Number(f.division)===Number(currentDivision())&&(f.homeCode==='VSW'||f.awayCode==='VSW')&&String(f.date||'')<=target);
- const userGameReached=overdueUserFixture||!!next&&(state.phase==='regular'?String(next.date||'')<=target:(state.phase==='playoffs'?(state.playoff?.nextDate||getDateForPlayoff())<=target:false));
+ const userGameReached=overdueUserFixture||!!next&&String(next.date||'')<=target;
  if(issues.length&&userGameReached){showIncompleteLineupModal(issues);return;}
  const maxDate=addDaysISO(regularSeasonEndDate(currentDivision()),240);if(target>maxDate){notify('Vybrané datum je mimo aktuální herní sezonu.');return;}
  let lastReport=null,userGames=0,cursor=state.currentDate,injuryStop=[],firstPostseasonDate='';
@@ -3260,7 +3292,7 @@ function doAction(btn){const act=btn.dataset.action,id=btn.dataset.id,p=state.pl
  if(act==='loan-decline'){pendingLoanOffer=null;closeModal();notify('Nabídku hostování jsi odmítl.');return;}
  if(act==='loan-return'){openModal('UKONČIT HOSTOVÁNÍ?',`<p style="font-size:11px;line-height:1.65;color:var(--soft)">Hostování bude okamžitě ukončeno a hráč se vrátí do mateřského klubu.</p><div class="modal-actions"><button class="btn" id="loan-return-cancel">Zpět</button><button class="btn danger" id="loan-return-confirm">Ukončit hostování</button></div>`);$('#loan-return-cancel').onclick=closeModal;$('#loan-return-confirm').onclick=()=>{closeModal();returnLoanPlayer(id);};return;}
  if(act==='lines-tab'){lineSwapSelectedId=null;specialSel=null;state.linesTab=btn.dataset.tab||'offense';save();render();return;}if(act==='lines-view'){state.linesDisplay=btn.dataset.view||'info';save();render();return;}if(act==='fix-incomplete-lineup'){closeModal();navigate('lines');return;}if(act==='set-starting-goalie'){const g=state.players.find(x=>x.id===id&&x.pos==='G'&&!x.injury);if(!g){notify('Tento brankář není k dispozici.');return;}if(Number(g.line)!==1){const active=state.players.filter(x=>x.pos==='G'&&Number(x.line)===1&&!x.injury).sort((a,b)=>a.ovr-b.ovr);if(active.length>=2){const demote=active.find(x=>x.id!==state.startingGoalieId)||active[0];if(demote&&demote.id!==g.id)demote.line=0;}g.line=1;delete g.reserveAfterInjury;}state.startingGoalieId=g.id;save();render();notify(`${g.name} je v aktivní dvojici a nastupuje jako jednička.`);return;}
- if(act==='live-match-toggle'){toggleLiveMatch();return;}if(act==='live-match-skip'){skipLiveMatch();return;}if(act==='live-match-reset'){resetLiveMatch();return;}if(act==='live-match-tactics'){toggleLiveTacticsPanel();return;}if(act==='live-match-goalie-toggle'){toggleLiveGoalie();return;}if(act==='live-match-full-timeline'){toggleLiveFullTimeline();return;}
+ if(act==='live-match-resume'){resumePreparedLiveMatch();return;}if(act==='live-match-exit-prestart'){exitLiveMatchPrestart();return;}if(act==='live-match-goalie-swap'){swapLiveGoalie();return;}if(act==='live-match-toggle'){toggleLiveMatch();return;}if(act==='live-match-skip'){skipLiveMatch();return;}if(act==='live-match-reset'){resetLiveMatch();return;}if(act==='live-match-tactics'){toggleLiveTacticsPanel();return;}if(act==='live-match-goalie-toggle'){toggleLiveGoalie();return;}if(act==='live-match-full-timeline'){toggleLiveFullTimeline();return;}
  if(act==='staff-hire'){const candidate=state.staffMarket.find(x=>x.id===id);if(!candidate)return;const limit=STAFF_ROLES[candidate.role].slots;if(staffRoleCount(candidate.role)>=limit){notify('V této pozici už nemáš volné místo.');return;}if(state.budget<candidate.signingFee){notify('Na podpisový bonus zaměstnance nemáš dost prostředků.');return;}financePost('expense','Podpisové bonusy personálu',candidate.signingFee,`Podpis zaměstnance ${candidate.name}`);state.staff.push({...candidate,joinedDate:state.currentDate,contractEnd:addMonthsISO(state.currentDate,candidate.contractYears*12)});state.staffMarket=state.staffMarket.filter(x=>x.id!==id);addNews(`${candidate.name} nastupuje jako ${STAFF_ROLES[candidate.role].label}. Hodnocení ${candidate.rating}, roční mzda ${money(candidate.annualSalary)}.`);save();render();notify(`${candidate.name} podepsal/a smlouvu s klubem.`);return;}
  if(act==='staff-refresh'){if(state.currentDate<state.staffMarketRefreshDate){notify(`Další průzkum trhu je možný ${fmtDate(state.staffMarketRefreshDate)}.`);return;}if(state.budget<45000){notify('Na průzkum trhu zaměstnanců potřebuješ 45 000 Kč.');return;}financePost('expense','Nábor zaměstnanců',45000,'Obnovení trhu trenérů a specialistů');state.staffMarket=makeStaffMarket(state.rep,state.currentDate,state.staffLevel||1);state.staffMarketRefreshDate=addDaysISO(state.currentDate,60);save();render();notify('Na trhu je nový výběr trenérů a specialistů.');return;}
  if(act==='staff-renew'){const emp=state.staff.find(x=>x.id===id);if(!emp)return;const fee=Math.round(emp.annualSalary*.08);if(state.budget<fee){notify('Na bonus za prodloužení smlouvy nemáš dost prostředků.');return;}financePost('expense','Podpisové bonusy personálu',fee,`Prodloužení smlouvy zaměstnance ${emp.name}`);emp.contractEnd=addMonthsISO(emp.contractEnd>state.currentDate?emp.contractEnd:state.currentDate,12);emp.contractYears=(emp.contractYears||1)+1;emp.annualSalary=Math.round(emp.annualSalary*1.05/10000)*10000;addNews(`${emp.name} prodloužil/a smlouvu o jeden rok. Roční mzda se zvýšila o 5 %.`);save();render();notify(`Smlouva ${emp.name} prodloužena.`);return;}
@@ -4590,6 +4622,7 @@ function createManagerOffers(){
 }
 function advanceWeek(){
  if(!state.setupComplete){notify('Nejdřív začni kariéru.');return;}
+ if(liveMatchState&&!liveMatchState.started&&!liveMatchState.scoreCommitted){notify('Máš připravený zápas. Nejdřív ho dokonči nebo otevři a uprav lajny.');resumePreparedLiveMatch();return;}
  if(state.seasonDone||state.phase==='completed'){newSeason();return;}
  if(state.phase==='regular'&&(regularSeasonComplete(currentDivision())||state.currentDate>=regularSeasonEndDate(currentDivision())))ensurePostseasonTransition(state.currentDate);
  const issues=incompleteLineupDetails();if(issues.length&&nextUserFixture()){showIncompleteLineupModal(issues);return;}
@@ -4597,24 +4630,20 @@ function advanceWeek(){
  if(state.phase==='regular'){
   const next=nextUserFixture();
   if(next){const target=next.date<=state.currentDate?addDaysISO(state.currentDate,1):next.date;simulateToDate(target);return;}
-  const pending=state.fixtures.filter(f=>f.division===currentDivision()&&!f.played).sort((a,b)=>a.date.localeCompare(b.date))[0];
+  const pending=state.fixtures.filter(f=>f.division===currentDivision()&&!f.played&&isManagedClubFixture(f)).sort((a,b)=>a.date.localeCompare(b.date))[0];
   if(pending){simulateToDate(pending.date<=state.currentDate?addDaysISO(state.currentDate,1):pending.date);return;}
-  if(ensurePostseasonTransition(state.currentDate)){if(state.seasonDone){newSeason();return;}const target=getDateForPlayoff();simulateToDate(target);return;}
+  if(ensurePostseasonTransition(state.currentDate)){if(state.seasonDone){newSeason();return;}const target=nextUserFixture()?.date||getDateForPlayoff();if(target)simulateToDate(target);return;}
  }
  if(state.phase==='playoffs'&&(state.playoff||state.playdown||state.nationalPostseason)){
   ensurePostseasonRoots(state.currentDate);pruneDuplicateActiveSeries();completePostseasonIfDone();
   if(state.seasonDone){render();return;}
-  let target=getDateForPlayoff();
-  if(!target){
-   // Last-resort recovery: malformed legacy roots must not make the Continue button inert.
-   finishPostseasonSafety();save();render();return;
-  }
+  const next=nextUserFixture();let target=next?.date||getDateForPlayoff();
+  if(!target){finishPostseasonSafety();save();render();return;}
   if(target<=state.currentDate)target=addDaysISO(state.currentDate,1);
   simulateToDate(target);if(state.seasonDone)render();return;
  }
  notify('Není naplánovaný žádný další zápas.');
 }
-
 function generateAwardsPlayoffReports(division){
  const originalState=state,table=currentStandings(division).map(x=>x.code),reports=[];let simDate=addDaysISO(originalState.currentDate||'2026-09-01',30);
  if(table.length<8)return reports;
@@ -4696,9 +4725,9 @@ function assignNationalGroups(teams){
 function newSeason(){
  if(!state.seasonDone)return;publishSeasonAwards();returnAllLoanPlayers('konec sezóny');if(Number(state.academyProcessedSeason)!==Number(state.season)){processAcademyYear();state.academyProcessedSeason=Number(state.season);}endCareerSeason();
  const old=state.leagueTeams.map((arr,d)=>({div:d,table:currentStandings(d),teams:arr}));updateAiInfrastructureAfterSeason(old);
- let relegatedTop=[],promotedMid=[];const topPd=state.playdown;
- if(topPd?.stage==='done'&&topPd.relegated&&topPd.barrageWinner){const challenger=topPd.challenger,wonByTop=topPd.barrageWinner!==challenger;relegatedTop=[topPd.relegated,...(wonByTop?[]:[topPd.barrageLoser])];promotedMid=[old[1].table[0]?.code,...(wonByTop?[]:[topPd.barrageWinner])].filter(Boolean);}
- else{relegatedTop=old[0].table.slice(-2).map(x=>x.code);promotedMid=old[1].table.slice(0,2).map(x=>x.code);}
+ let relegatedTop=[],promotedMid=[];const topPd=state.playdown,firstLeaguePo=state.nationalPostseason?.firstLeaguePlayoff||{},firstLeagueChampion=firstLeaguePo.championCode||firstLeaguePo.champion||null;
+ if(topPd?.stage==='done'&&topPd.relegated&&topPd.barrageWinner){const challenger=topPd.challenger,wonByTop=topPd.barrageWinner!==challenger;relegatedTop=[topPd.relegated,...(wonByTop?[]:[topPd.barrageLoser])];promotedMid=[firstLeagueChampion,...(wonByTop?[]:[topPd.barrageWinner])].filter(Boolean);}
+ else{relegatedTop=old[0].table.slice(-1).map(x=>x.code);promotedMid=[firstLeagueChampion].filter(Boolean);}
  const ns=state.nationalPostseason||{},lp=ns.firstLeaguePlaydown||{},bar=ns.barrage||{};
  const directNlPromoted=Object.values(ns.groups||{}).map(g=>g.championCode).filter(Boolean);
  const extraNlPromoted=(bar.results||[]).filter(r=>r.nlPromoted).map(r=>r.nlCode);
@@ -5050,31 +5079,39 @@ function liveSideCode(s,side){return side==='home'?s.rep.homeCode:s.rep.awayCode
 function liveSideName(s,side){return side==='home'?s.rep.homeName:s.rep.awayName;}
 function liveSidePlayers(s,side){
  const code=liveSideCode(s,side),ids=s.rep[side==='home'?'homeActiveIds':'awayActiveIds']||[],source=code==='VSW'?state.players:(getPlayers(code)||[]),idSet=new Set(ids);
- let roster=(source||[]).filter(p=>p&&p.pos!=='G'&&!p.injury&&(!idSet.size||idSet.has(p.id)||code==='VSW'&&Number(p.line)>0));
+ let roster=(source||[]).filter(p=>p&&p.pos!=='G'&&!p.injury&&(!idSet.size?(code!=='VSW'||Number(p.line)>0):idSet.has(p.id)));
  if(!roster.length)roster=(matchSquad(code)||[]).filter(p=>p&&p.pos!=='G'&&!p.injury);
  return roster;
 }
 function liveSideGoalie(s,side){
  const code=liveSideCode(s,side),ids=s.rep[side==='home'?'homeActiveIds':'awayActiveIds']||[],source=code==='VSW'?state.players:(getPlayers(code)||[]),idSet=new Set(ids);
+ const explicitId=s?.liveGoalieIds?.[side]||s?.rep?.[side==='home'?'homeGoalieId':'awayGoalieId'];
+ if(explicitId){const selected=(source||[]).find(p=>p&&p.pos==='G'&&String(p.id)===String(explicitId));if(selected)return selected;}
  return (source||[]).find(p=>p&&p.pos==='G'&&(!idSet.size||idSet.has(p.id)))||(source||[]).find(p=>p&&p.pos==='G')||null;
 }
 function livePlayerTimeOnIce(s,side,p,second){
- const elapsed=Math.max(0,Number(second)||0);if(!p)return 0;if(p.pos==='G'){const segments=s?.goaliePullSegments?.[side]||[];let pulled=0;segments.forEach(seg=>{const start=Math.max(0,Number(seg.start)||0),end=Math.min(elapsed,seg.end===null||seg.end===undefined?elapsed:(Number(seg.end)||elapsed));if(end>start)pulled+=end-start;});return Math.max(0,elapsed-pulled);}
+ const elapsed=Math.max(0,Number(second)||0);if(!p)return 0;
+ if(p.pos==='G'){
+  const usage=s?.goalieUsage?.[side];
+  if(Array.isArray(usage)&&usage.length){
+   const pulls=s?.goaliePullSegments?.[side]||[];
+   return usage.reduce((total,seg)=>{
+    if(String(seg.playerId)!==String(p.id))return total;
+    const start=Math.max(0,Number(seg.start)||0),end=Math.min(elapsed,seg.end==null?elapsed:(Number(seg.end)||elapsed));if(end<=start)return total;
+    let played=end-start;
+    pulls.forEach(pull=>{const ps=Math.max(start,Number(pull.start)||0),pe=Math.min(end,pull.end==null?elapsed:(Number(pull.end)||elapsed));if(pe>ps)played-=pe-ps;});
+    return total+Math.max(0,played);
+   },0);
+  }
+  const segments=s?.goaliePullSegments?.[side]||[];let pulled=0;segments.forEach(seg=>{const start=Math.max(0,Number(seg.start)||0),end=Math.min(elapsed,seg.end==null?elapsed:(Number(seg.end)||elapsed));if(end>start)pulled+=end-start;});return Math.max(0,elapsed-pulled);
+ }
  const stats=s?.rep?.stats||{},schedule=stats[side==='home'?'lineScheduleHome':'lineScheduleAway']||[],lineMap=stats[side==='home'?'linePlayerIdsHome':'linePlayerIdsAway']||{};
  const activeIds=s?.rep?.[side==='home'?'homeActiveIds':'awayActiveIds']||[],isActive=activeIds.some(id=>String(id)===String(p.id)),mappedSomewhere=Object.values(lineMap).some(ids=>Array.isArray(ids)&&ids.some(id=>String(id)===String(p.id)));
  if((isActive||Number(p.line)>0)&&!mappedSomewhere)return elapsed/3;
  s.liveToiCache=s.liveToiCache||{home:{},away:{}};s.liveToiCache[side]=s.liveToiCache[side]||{};
  const key=String(p.id??`${p.pos}-${p.line}-${p.name}`);let prefix=s.liveToiCache[side][key];
- if(!prefix){
-  const slots=Math.max(schedule.length,Math.ceil((Number(s.maxGameSeconds)||3600)/30)+1);prefix=[0];
-  for(let i=0;i<slots;i++){
-   const line=Number(schedule[i])||1,ids=lineMap[line]||[],active=ids.length?ids.some(id=>String(id)===String(p.id)):Number(p.matchLine??p.line)===line;
-   prefix.push(prefix[prefix.length-1]+(active?30:0));
-  }
-  s.liveToiCache[side][key]=prefix;
- }
- const slot=Math.floor(elapsed/30),whole=Math.min(slot,prefix.length-1),base=prefix[whole]||0,partial=elapsed-whole*30;
- const line=Number(schedule[whole])||1,ids=lineMap[line]||[],active=ids.length?ids.some(id=>String(id)===String(p.id)):Number(p.matchLine??p.line)===line;
+ if(!prefix){const slots=Math.max(schedule.length,Math.ceil((Number(s.maxGameSeconds)||3600)/30)+1);prefix=[0];for(let i=0;i<slots;i++){const line=Number(schedule[i])||1,ids=lineMap[line]||[],active=ids.length?ids.some(id=>String(id)===String(p.id)):Number(p.matchLine??p.line)===line;prefix.push(prefix[prefix.length-1]+(active?30:0));}s.liveToiCache[side][key]=prefix;}
+ const slot=Math.floor(elapsed/30),whole=Math.min(slot,prefix.length-1),base=prefix[whole]||0,partial=elapsed-whole*30,line=Number(schedule[whole])||1,ids=lineMap[line]||[],active=ids.length?ids.some(id=>String(id)===String(p.id)):Number(p.matchLine??p.line)===line;
  return base+(active?Math.max(0,Math.min(30,partial)):0);
 }
 function liveFatigueExposure(s,side,p,second){
@@ -5170,9 +5207,11 @@ function recordLiveGoalieChange(s,side,pulled,source='ai'){
 }
 function setLiveGoaliePulled(s,side,pulled,source='ai'){
  if(!s?.liveSimulation)return false;s.goaliesPulled=s.goaliesPulled||{home:false,away:false};const next=!!pulled;if(!!s.goaliesPulled[side]===next)return false;
+ s.aiGoalieChangeAt=s.aiGoalieChangeAt||{};if(source==='ai'&&next&&Number.isFinite(Number(s.aiGoalieChangeAt[side]))&&Number(s.gameSeconds)-Number(s.aiGoalieChangeAt[side])<90)return false;if(source==='ai'&&next)s.aiGoalieChangeAt[side]=Number(s.gameSeconds)||0;
  accrueLivePossession(s,s.gameSeconds);s.goaliesPulled[side]=next;if(side===s.userSide)s.goaliePulled=next;
  s.goaliePullSegments=s.goaliePullSegments||{home:[],away:[]};s.goaliePullSegments[side]=s.goaliePullSegments[side]||[];if(next)s.goaliePullSegments[side].push({start:s.gameSeconds,end:null});else{const open=s.goaliePullSegments[side].slice().reverse().find(seg=>seg.end===null||seg.end===undefined);if(open)open.end=s.gameSeconds;}
  recordLiveGoalieChange(s,side,next,source);liveRebuildFuture(s);
+ if(!next&&s.pendingEmptyNet?.side===side){s.pendingEmptyNet=null;s.pendingEmptyNetUntil=0;if(s.emptyNetNoticeTimer){clearTimeout(s.emptyNetNoticeTimer);s.emptyNetNoticeTimer=null;}}
  if(next&&side!==s.userSide&&!s.fastForwarding){
   s.pendingEmptyNet={side,timeSeconds:s.gameSeconds,bannerShown:false};s.pendingEmptyNetUntil=Date.now()+5200;
   if(s.emptyNetNoticeTimer)clearTimeout(s.emptyNetNoticeTimer);
@@ -5305,7 +5344,7 @@ function maybeAdjustLiveAI(s,force=false){
  return setLiveSideTactics(s,aiSide,tactics,'ai')||goalieChanged;
 }
 function initializeLiveSimulation(s){
- if(!s)return;s.goaliesPulled=s.goaliesPulled||{home:!!(s.userSide==='home'&&s.goaliePulled),away:!!(s.userSide==='away'&&s.goaliePulled)};s.goaliePullSegments=s.goaliePullSegments||{home:[],away:[]};s.liveSimulation=true;s.liveSeed=Math.floor(Math.random()*2147483000)+1;
+ if(!s)return;s.goaliesPulled=s.goaliesPulled||{home:!!(s.userSide==='home'&&s.goaliePulled),away:!!(s.userSide==='away'&&s.goaliePulled)};s.goaliePullSegments=s.goaliePullSegments||{home:[],away:[]};s.liveSimulation=true;s.liveGoalieIds=s.liveGoalieIds||{};['home','away'].forEach(side=>{const current=liveSideGoalie(s,side);if(current)s.liveGoalieIds[side]=current.id;});s.originalGoalieIds={home:s.liveGoalieIds.home||null,away:s.liveGoalieIds.away||null};s.goalieUsage={home:[],away:[]};['home','away'].forEach(side=>{const current=liveSideGoalie(s,side);if(current)s.goalieUsage[side].push({playerId:current.id,start:0,end:null});});s.liveSeed=Math.floor(Math.random()*2147483000)+1;
  s.originalShootout=s.rep.shootout?JSON.parse(JSON.stringify(s.rep.shootout)):null;s.originalDecidingGoalSide=s.rep.decidingGoalSide||null;s.originalMaxGameSeconds=s.maxGameSeconds;s.originalShootoutAttempts=JSON.parse(JSON.stringify(s.shootoutAttempts||[]));
  s.originalRepMeta={home:s.rep.home,away:s.rep.away,winnerCode:s.rep.winnerCode,ot:!!s.rep.ot,otSeconds:Number(s.rep.otSeconds)||300,decidedBy:s.rep.decidedBy||'regulation',periods:JSON.parse(JSON.stringify(s.rep.periods||[])),events:JSON.parse(JSON.stringify(s.rep.events||[]))};
  s.liveOvertimeSeconds=liveOvertimeDuration(s.rep);s.allowOvertime=true;s.otAnnounced=false;s.pendingOvertime=false;
@@ -5517,8 +5556,8 @@ function refreshLiveReportDetails(s){
  const result=document.getElementById('match-result-details');if(!result)return;
  const rep=s.rep;
  const feed=result.querySelector('.match-feed');
- const icons={goal:'🥅',penalty:'⏱️',chance:'🎯',counter:'⚡',turnover:'🔄',longshot:'🏑',tactic:'🧠','goalie-pull':'🥅'};
- const labels={goal:'GÓL',penalty:'VYLOUČENÍ',chance:'ŠANCE',counter:'PROTIÚTOK',turnover:'ZISK MÍČKU',longshot:'STŘELA Z DÁLKY',tactic:'ZMĚNA TAKTIKY','goalie-pull':'PRÁZDNÁ BRÁNA'};
+ const icons={goal:'🥅',penalty:'⏱️',chance:'🎯',counter:'⚡',turnover:'🔄',longshot:'🏑',tactic:'🧠','goalie-pull':'🥅','goalie-change':'🧤'};
+ const labels={goal:'GÓL',penalty:'VYLOUČENÍ',chance:'ŠANCE',counter:'PROTIÚTOK',turnover:'ZISK MÍČKU',longshot:'STŘELA Z DÁLKY',tactic:'ZMĚNA TAKTIKY','goalie-pull':'PRÁZDNÁ BRÁNA','goalie-change':'VÝMĚNA BRANKÁŘE'};
  if(feed)feed.innerHTML=(rep.events||[]).filter(e=>e.kind!=='longshot').map(e=>`<div class="match-feed-item ${e.kind==='goal'?'goal':e.kind==='penalty'?'penalty':e.kind==='turnover'?'turnover':e.kind==='tactic'?'tactic':''}"><span class="match-feed-time">${e.period===4?'PROD.':`${e.period}. tř.`} ${String(e.minute).padStart(2,'0')}:${String(e.secondOfMinute??0).padStart(2,'0')}</span><span class="match-feed-icon">${icons[e.kind]||'•'}</span><span><b>${e.kind==='goalie-pull'&&!e.pulled?'BRANKÁŘ ZPĚT':labels[e.kind]||'MOMENT'}</b> · ${e.text}<span class="muted" style="display:block;font-size:8px;margin-top:2px">${e.side==='home'?rep.homeName:rep.awayName}</span></span></div>`).join('')||'<div class="empty">Zápas proběhl bez výrazných událostí.</div>';
  const periodStrip=result.querySelector('.period-strip');if(periodStrip)periodStrip.innerHTML=(rep.periods||[]).slice(0,rep.ot?4:3).map((period,i)=>`<div class="period-chip">${i===3?'Prodloužení':`${i+1}. třetina`}<b>${period.h} : ${period.a}</b></div>`).join('');
  const shootoutResult=result.querySelector('#live-match-shootout-result');if(shootoutResult)shootoutResult.innerHTML=rep.shootout?`<div class="match-section-title">Rozhodly samostatné nájezdy</div><div class="calendar-row"><b>${rep.homeName}</b><strong>${rep.shootout.home} : ${rep.shootout.away}</strong><b>${rep.awayName}</b></div><div class="muted" style="font-size:9px;margin:6px 0 12px">${(rep.shootout.rounds||[]).map(r=>`${r.round}. série: ${r.home?.player||'—'} ${r.home?.goal?'✓':'×'} · ${r.away?.player||'—'} ${r.away?.goal?'✓':'×'}`).join('<br>')}</div>`:'';
@@ -5579,8 +5618,8 @@ function finalizeLiveMatch(s){
  st.longHome=count('home',x=>x.longShot);st.longAway=count('away',x=>x.longShot);st.emptyNetGoalsHome=count('home',x=>x.emptyNetGoal);st.emptyNetGoalsAway=count('away',x=>x.emptyNetGoal);st.counterHome=count('home',x=>x.counter);st.counterAway=count('away',x=>x.counter);st.turnoversHome=count('away',x=>x.blocked);st.turnoversAway=count('home',x=>x.blocked);
  const fieldEndSeconds=s.rep.shootout?Math.min(s.gameSeconds,Number(s.shootoutStartSeconds)||s.gameSeconds):s.gameSeconds,userSide=s.userSide,oldUserTacticFatigue=Math.max(0,Number(buildTacticProfile(s.liveBaseTactics?.[userSide]||DEFAULT_TACTICS).fatigue)||0),oldToi=s.originalPlayerToi?.[userSide]||{};
  liveSidePlayers(s,userSide).forEach(player=>{const oldShare=(Number(oldToi[player.id])||0)/3600,oldGain=oldShare*(16+oldUserTacticFatigue*8)+Math.max(0,oldShare-.55)*12,newGain=livePlayerFatigueGain(s,userSide,player,fieldEndSeconds);player.fatigue=clamp((Number(player.fatigue)||0)-oldGain+newGain,0,100);});
- ['home','away'].forEach(side=>{const goalie=liveSideGoalie(s,side),oldSideToi=s.originalPlayerToi?.[side]||{};if(goalie){const oldGain=(Number(oldSideToi[goalie.id])||0)/3600*12,newGain=livePlayerTimeOnIce(s,side,goalie,fieldEndSeconds)/3600*12;goalie.fatigue=clamp((Number(goalie.fatigue)||0)-oldGain+newGain,0,100);}});
- st.playerToiHome={};st.playerToiAway={};['home','away'].forEach(side=>{const fieldSeconds=rep.shootout?Math.min(s.gameSeconds,Number(s.shootoutStartSeconds)||s.gameSeconds):s.gameSeconds;liveSidePlayers(s,side).forEach(player=>{st[side==='home'?'playerToiHome':'playerToiAway'][player.id]=Math.round(livePlayerTimeOnIce(s,side,player,fieldSeconds));});const g=liveSideGoalie(s,side);if(g)st[side==='home'?'playerToiHome':'playerToiAway'][g.id]=Math.round(livePlayerTimeOnIce(s,side,g,fieldSeconds));});st.actualMatchSeconds=fieldEndSeconds;
+ ['home','away'].forEach(side=>{const code=liveSideCode(s,side),roster=code==='VSW'?state.players:(getPlayers(code)||[]),oldSideToi=s.originalPlayerToi?.[side]||{},ids=new Set([...(s.goalieUsage?.[side]||[]).map(x=>x.playerId),s.originalGoalieIds?.[side],s.liveGoalieIds?.[side]].filter(Boolean));ids.forEach(id=>{const goalie=roster.find(p=>p&&p.pos==='G'&&String(p.id)===String(id));if(!goalie)return;const oldGain=(Number(oldSideToi[goalie.id])||0)/3600*12,newGain=livePlayerTimeOnIce(s,side,goalie,fieldEndSeconds)/3600*12;goalie.fatigue=clamp((Number(goalie.fatigue)||0)-oldGain+newGain,0,100);});});
+ st.playerToiHome={};st.playerToiAway={};['home','away'].forEach(side=>{const fieldSeconds=rep.shootout?Math.min(s.gameSeconds,Number(s.shootoutStartSeconds)||s.gameSeconds):s.gameSeconds,toi=st[side==='home'?'playerToiHome':'playerToiAway'];liveSidePlayers(s,side).forEach(player=>{toi[player.id]=Math.round(livePlayerTimeOnIce(s,side,player,fieldSeconds));});const code=liveSideCode(s,side),roster=code==='VSW'?state.players:(getPlayers(code)||[]),goalieIds=new Set([...(s.goalieUsage?.[side]||[]).map(x=>x.playerId),s.originalGoalieIds?.[side],s.liveGoalieIds?.[side]].filter(Boolean));goalieIds.forEach(id=>{const g=roster.find(player=>player&&player.pos==='G'&&String(player.id)===String(id));if(g)toi[g.id]=Math.round(livePlayerTimeOnIce(s,side,g,fieldSeconds));});});st.actualMatchSeconds=fieldEndSeconds;
  const possessionTotal=(Number(s.possessionSeconds?.home)||0)+(Number(s.possessionSeconds?.away)||0);if(possessionTotal>0){st.possHome=Math.round((Number(s.possessionSeconds.home)||0)/possessionTotal*100);st.possAway=100-st.possHome;}
  const penaltyEvents=(s.penalties||[]).filter(p=>p.start<=s.gameSeconds).map(p=>{const time=Math.floor(p.start),clock=livePeriodClock(time);return {period:clock.period,minute:Math.floor(clock.inside/60)+1,secondOfMinute:Math.floor(clock.inside%60),timeSeconds:time,side:p.side,kind:'penalty',duration:Math.max(0,Math.round((p.end-p.start)||120)),scorer:p.playerName||'Hráč',text:`Vyloučení hráče · ${Math.round((p.end-p.start)||120)/60} min`};});
  st.penHome=penaltyEvents.filter(e=>e.side==='home').length;st.penAway=penaltyEvents.filter(e=>e.side==='away').length;st.penMinHome=st.penHome*2;st.penMinAway=st.penAway*2;
@@ -5643,8 +5682,9 @@ function drawLiveMatch(){
  }
  const special=document.getElementById('live-match-special-teams'),power=liveActivePenalty(s);
  if(special){if(power){special.hidden=false;special.classList.add('active');special.style.background='linear-gradient(90deg,#263f54,#142432)';special.style.color='#f1f7fa';special.style.borderColor='#8eb5cb88';special.innerHTML=`<span class="special-team-part"><b class="special-team-label">PŘESILOVKA</b><b style="color:${power.ppColor}">${power.ppTeam}</b><strong class="remaining">${formatLiveClock(power.remaining)}</strong></span>`;}else{special.hidden=true;special.classList.remove('active');special.innerHTML='';special.style.background='';special.style.color='';special.style.borderColor='';}}
- const tacticsButton=document.getElementById('live-match-tactics-button'),goalieButton=document.getElementById('live-match-goalie-toggle'),goalieStatus=document.getElementById('live-goalie-status'),tacticsPanel=document.getElementById('live-tactical-panel');
+ const tacticsButton=document.getElementById('live-match-tactics-button'),goalieButton=document.getElementById('live-match-goalie-toggle'),goalieStatus=document.getElementById('live-goalie-status'),tacticsPanel=document.getElementById('live-tactical-panel'),exitPrestart=document.getElementById('live-match-exit-prestart'),goalieLabel=document.getElementById('live-match-goalie-label'),goalieSelect=document.getElementById('live-match-goalie-select'),goalieSwap=document.getElementById('live-match-goalie-swap');
   const controlsLocked=s.running||s.goalPauseActive||done;
+  if(exitPrestart)exitPrestart.hidden=s.started||s.scoreCommitted;
   const prestartLeft=document.getElementById('match-prestart-left'),prestartRight=document.getElementById('match-prestart-right');if(prestartLeft)prestartLeft.hidden=s.started;if(prestartRight)prestartRight.hidden=s.started;
   const progressWrap=document.querySelector('.live-match-progress');if(progressWrap)progressWrap.hidden=!s.started;
   const goalTimeline=document.getElementById('live-goal-timeline'),goalContent=document.getElementById('live-goal-timeline-content');if(goalTimeline){goalTimeline.hidden=!s.started;if(goalContent)goalContent.innerHTML=s.started?renderLiveGoalTimeline(s):'';}
@@ -5654,6 +5694,7 @@ function drawLiveMatch(){
  if(tacticsPanel){tacticsPanel.hidden=!s.tacticsOpen||s.running||s.goalPauseActive||done;}
  const aiStatus=document.getElementById('live-ai-tactics-status');if(aiStatus){const aiSide=s.userSide==='home'?'away':'home';aiStatus.textContent=`Aktuální taktika AI: ${liveTacticSummary(s.sideTactics?.[aiSide]||DEFAULT_TACTICS)}. AI ji vyhodnocuje přibližně každých 5 herních minut a po důležitých gólech.`;}
  if(goalieButton){goalieButton.hidden=!s.started;goalieButton.disabled=controlsLocked;goalieButton.textContent=s.goaliePulled?'🧤 Vrátit brankáře':'🧤 Odvolat brankáře';}
+  if(goalieSelect&&goalieSwap){const choices=state.players.filter(p=>p&&p.pos==='G'&&!p.injury),key=choices.map(p=>p.id).join('|'),current=liveSideGoalie(s,s.userSide),isPulled=isLiveGoaliePulled(s,s.userSide),swapLocked=controlsLocked||isPulled||!!s.rep.shootout||choices.length<2;if(goalieLabel)goalieLabel.hidden=!s.started;if(goalieSelect.dataset.optionKey!==key){goalieSelect.innerHTML=choices.map(p=>`<option value="${String(p.id).replace(/"/g,'&quot;')}">${p.name}</option>`).join('');goalieSelect.dataset.optionKey=key;}if(document.activeElement!==goalieSelect&&current)goalieSelect.value=String(current.id);goalieSelect.hidden=!s.started;goalieSelect.disabled=swapLocked;goalieSwap.hidden=!s.started;goalieSwap.disabled=swapLocked||!goalieSelect.value||goalieSelect.value===String(current?.id||'');goalieSwap.title=s.rep.shootout?'Během nájezdů už výměna není dostupná':isPulled?'Vrať nejdřív brankáře do branky':controlsLocked?'Nejdřív pozastav zápas a počkej na dokončení animace.':'Výměna přepočítá všechny budoucí střely a xG';}
   if(goalieStatus){const aiSide=s.userSide==='home'?'away':'home',opponentPulled=isLiveGoaliePulled(s,aiSide);goalieStatus.hidden=!s.started;goalieStatus.textContent=s.goaliePulled?'Tvůj tým bez brankáře · 6 hráčů v poli':opponentPulled?'Soupeř odvolal brankáře · PRÁZDNÁ BRÁNA':`V brance: ${s.goalieName}`;goalieStatus.style.color=(s.goaliePulled||opponentPulled)?'#ffbf69':'#75ddb2';}
  const count=side=>shown.filter(x=>x.side===side).length,goals=side=>shown.filter(x=>x.side===side&&x.goal).length,onTarget=side=>shown.filter(x=>x.side===side&&x.onTarget).length,xg=side=>shown.filter(x=>x.side===side).reduce((n,x)=>n+(Number(x.xg)||0),0);
  const h=count('home'),a=count('away');
@@ -5662,8 +5703,8 @@ function drawLiveMatch(){
  set('live-home-shots',`${onTarget('home')} střel na branku`);set('live-away-shots',`${onTarget('away')} střel na branku`);{const hs=document.getElementById('live-home-shots'),as=document.getElementById('live-away-shots');if(hs)hs.style.color=s.homeColor;if(as)as.style.color=s.awayColor;const hd=document.querySelector('.live-match-legend .live-legend-dot:not(.away):not(.goal):not(.missed)'),ad=document.querySelector('.live-match-legend .live-legend-dot.away');if(hd)hd.style.background=s.homeColor;if(ad)ad.style.background=s.awayColor;}
  {const sc=document.getElementById('live-score'),inShootout=!!(s.rep.shootout&&s.gameSeconds>=s.shootoutStartSeconds),suf=s.scoreCommitted?(s.rep.shootout?'pn':s.rep.ot?'pp':''):inShootout?`PN ${shootoutHome}:${shootoutAway}`:'',homeFinal=goals('home')+(s.scoreCommitted&&s.rep.shootout&&s.rep.decidingGoalSide==='home'?1:0),awayFinal=goals('away')+(s.scoreCommitted&&s.rep.shootout&&s.rep.decidingGoalSide==='away'?1:0);if(sc)sc.innerHTML=`${homeFinal} : ${awayFinal}${suf?`<small class="live-score-suffix">${suf}</small>`:''}`;}set('live-score-period',s.rep.shootout&&s.gameSeconds>=s.shootoutStartSeconds?(done?'KONEC · NÁJEZDY':`NÁJEZDY ${shootoutHome}:${shootoutAway}`):done?'KONEC':s.pendingOvertime||clockParts.period===4?'PRODLOUŽENÍ':`${clockParts.period}. TŘETINA`);
  const hc=document.getElementById('live-home-crest'),ac=document.getElementById('live-away-crest');
- if(hc){if(window.setClubCrest)window.setClubCrest(hc,s.rep.homeName,s.rep.homeName);else hc.textContent=initials(s.rep.homeName);hc.style.background=s.homeClubColor||s.homeColor;hc.style.color=s.homeClubContrast||'#ffffff';}
- if(ac){if(window.setClubCrest)window.setClubCrest(ac,s.rep.awayName,s.rep.awayName);else ac.textContent=initials(s.rep.awayName);ac.style.background=s.awayClubColor||s.awayColor;ac.style.color=s.awayClubContrast||'#ffffff';}
+ if(hc){if(window.setClubCrest)window.setClubCrest(hc,s.rep.homeCode,s.rep.homeName);else hc.textContent=initials(s.rep.homeName);hc.style.background=s.homeClubColor||s.homeColor;hc.style.color=s.homeClubContrast||'#ffffff';}
+ if(ac){if(window.setClubCrest)window.setClubCrest(ac,s.rep.awayCode,s.rep.awayName);else ac.textContent=initials(s.rep.awayName);ac.style.background=s.awayClubColor||s.awayColor;ac.style.color=s.awayClubContrast||'#ffffff';}
  const possessionTotal=(Number(s.possessionSeconds?.home)||0)+(Number(s.possessionSeconds?.away)||0),possHome=possessionTotal>0?Math.round((Number(s.possessionSeconds.home)||0)/possessionTotal*100):50,possAway=100-possHome;
  const penaltiesHome=s.penalties.filter(p=>p.side==='home'&&p.start<=s.gameSeconds).length,penaltiesAway=s.penalties.filter(p=>p.side==='away'&&p.start<=s.gameSeconds).length;
  const metrics=[
@@ -5891,14 +5932,53 @@ function renderLiveFullTimeline(s){
 }
 function toggleLiveFullTimeline(){const s=liveMatchState;if(!s||!s.started)return;s.fullTimelineOpen=!s.fullTimelineOpen;drawLiveMatch();}
 
+function preparedReportWithCurrentLineup(s){
+ if(!s||s.started||s.scoreCommitted)return null;
+ const issues=incompleteLineupDetails();if(issues.length){showIncompleteLineupModal(issues);return null;}
+ const rep=JSON.parse(JSON.stringify(s.preMatchReport||s.rep)),side=rep.homeCode==='VSW'?'home':'away',stats=rep.stats=rep.stats||{};
+ const lineMap={};for(let line=1;line<=3;line++)lineMap[line]=lineFiveForDisplay(line).players.map(p=>p.id);
+ const lineup=gameLineup();if(!lineup.gk){notify('Před zápasem musíš mít k dispozici alespoň jednoho zdravého brankáře.');return null;}
+ const skaters=[1,2,3].flatMap(line=>lineMap[line]),activeIds=[...new Set([...skaters,lineup.gk.id])];
+ const activeKey=side==='home'?'homeActiveIds':'awayActiveIds',goalieKey=side==='home'?'homeGoalieId':'awayGoalieId',mapKey=side==='home'?'linePlayerIdsHome':'linePlayerIdsAway';
+ rep[activeKey]=activeIds;rep[goalieKey]=lineup.gk.id;stats[mapKey]=lineMap;
+ const snapshot=activeIds.map(id=>state.players.find(p=>String(p.id)===String(id))).filter(Boolean).map(p=>({id:p.id,name:p.name,pos:p.pos,age:p.age,ovr:p.ovr,pot:p.pot,line:p.line}));
+ rep[side==='home'?'homePlayerSnapshots':'awayPlayerSnapshots']=snapshot;
+ return rep;
+}
+function exitLiveMatchPrestart(){
+ const s=liveMatchState;if(!s||s.started||s.scoreCommitted){notify('Zápas už začal. Předzápasové úpravy nejsou dostupné.');return;}
+ stopLiveMatch();s.prestartExited=true;closeModal();navigate('lines');notify('Připravený zápas byl zavřen. Kdykoliv ho můžeš znovu otevřít z Přehledu.');
+}
+function resumePreparedLiveMatch(){
+ const s=liveMatchState;if(!s||s.started||s.scoreCommitted){notify('Není připravený žádný zápas k obnovení.');return;}
+ const rep=preparedReportWithCurrentLineup(s);if(!rep)return;
+ reportModal(rep,1);
+}
+function swapLiveGoalie(){
+ const s=liveMatchState;if(!s||!s.liveSimulation||!s.started||s.scoreCommitted){notify('Výměna brankáře je dostupná pouze během rozehraného zápasu.');return;}
+ if(s.running||s.goalPauseActive){notify('Nejdřív pozastav zápas a počkej na dokončení animace.');return;}
+ if(s.gameSeconds>=effectiveLiveEnd(s)||s.rep.shootout){notify('Během nájezdového rozstřelu už brankáře vyměnit nelze.');return;}
+ const side=s.userSide;if(isLiveGoaliePulled(s,side)){notify('Nejdřív vrať brankáře do branky.');return;}
+ const selectedId=document.getElementById('live-match-goalie-select')?.value;
+ const roster=state.players.filter(p=>p&&p.pos==='G'&&!p.injury),next=roster.find(p=>String(p.id)===String(selectedId));
+ if(!next){notify('Vyber dostupného zdravého brankáře.');return;}
+ const current=liveSideGoalie(s,side);if(current&&String(current.id)===String(next.id)){notify('Tento brankář už chytá.');return;}
+ s.goalieUsage=s.goalieUsage||{home:[],away:[]};s.goalieUsage[side]=s.goalieUsage[side]||[];
+ const at=Math.max(0,Number(s.gameSeconds)||0),last=s.goalieUsage[side].slice().reverse().find(x=>x.end==null);
+ if(last){last.end=at;if(Number(last.start)===at)s.goalieUsage[side]=s.goalieUsage[side].filter(x=>x!==last);}
+ s.goalieUsage[side].push({playerId:next.id,start:at,end:null});s.liveGoalieIds=s.liveGoalieIds||{};s.liveGoalieIds[side]=next.id;
+ s.rep[side==='home'?'homeGoalieId':'awayGoalieId']=next.id;const activeKey=side==='home'?'homeActiveIds':'awayActiveIds';s.rep[activeKey]=[...new Set([...(s.rep[activeKey]||[]).filter(id=>String(id)!==String(current?.id||'')),next.id])];s.goalieName=next.name;s.liveToiCache=s.liveToiCache||{home:{},away:{}};s.liveToiCache[side]={};
+ const clock=livePeriodClock(at);s.rep.events=s.rep.events||[];s.rep.events.push({period:clock.period,minute:Math.floor(clock.inside/60)+1,secondOfMinute:Math.floor(clock.inside%60),timeSeconds:Math.floor(at),side,team:'VSW',kind:'goalie-change',generated:true,scorer:next.name,text:`Brankář ${current?.name||'dosavadní gólman'} vystřídán za ${next.name}.`});
+ liveRebuildFuture(s);drawLiveMatch();save();notify(`V brance nyní chytá ${next.name}. Budoucí střely a výsledek zápasu byly přepočítány.`);
+}
 function reportModal(rep,simulated=1){
  if(!rep)return;
  else{
   const st=rep.stats||{},events=rep.events||[],periods=rep.periods||[],homeIsUs=rep.homeCode==='VSW',myGoals=homeIsUs?rep.home:rep.away,oppGoals=homeIsUs?rep.away:rep.home;
   const sideVal=(key,side)=>side==='home'?(st[key+'Home']??0):(st[key+'Away']??0);
   const statBar=(label,key,suffix='')=>{const h=sideVal(key,'home'),a=sideVal(key,'away'),sum=Math.max(1,h+a),hp=Math.round(h/sum*100);return `<div class="match-stat"><div class="match-stat-label">${label}</div><div class="match-stat-top"><span>${h}${suffix}</span><span>${a}${suffix}</span></div><div class="match-bar"><div class="home" style="width:${hp}%"></div><div class="away" style="width:${100-hp}%"></div></div></div>`;};
-  const icon={goal:'🥅',penalty:'⏱️',chance:'🎯',counter:'⚡',turnover:'🔄',longshot:'🏑',tactic:'🧠','goalie-pull':'🥅'};
-  const kind={goal:'GÓL',penalty:'VYLOUČENÍ',chance:'ŠANCE',counter:'PROTIÚTOK',turnover:'ZISK MÍČKU',longshot:'STŘELA Z DÁLKY',tactic:'ZMĚNA TAKTIKY','goalie-pull':'PRÁZDNÁ BRÁNA'};
+  const icon={goal:'🥅',penalty:'⏱️',chance:'🎯',counter:'⚡',turnover:'🔄',longshot:'🏑',tactic:'🧠','goalie-pull':'🥅','goalie-change':'🧤'};
+  const kind={goal:'GÓL',penalty:'VYLOUČENÍ',chance:'ŠANCE',counter:'PROTIÚTOK',turnover:'ZISK MÍČKU',longshot:'STŘELA Z DÁLKY',tactic:'ZMĚNA TAKTIKY','goalie-pull':'PRÁZDNÁ BRÁNA','goalie-change':'VÝMĚNA BRANKÁŘE'};
   const eventsHtml=events.filter(e=>e.kind!=='longshot').map(e=>`<div class="match-feed-item ${e.kind==='goal'?'goal':e.kind==='penalty'?'penalty':e.kind==='turnover'?'turnover':''}"><span class="match-feed-time">${e.period===4?'PROD.':`${e.period}. tř.`} ${String(e.minute).padStart(2,'0')}:${String(e.secondOfMinute??0).padStart(2,'0')}</span><span class="match-feed-icon">${icon[e.kind]||'•'}</span><span><b>${e.kind==='goalie-pull'&&!e.pulled?'BRANKÁŘ ZPĚT':kind[e.kind]||'MOMENT'}</b> · ${e.text}<span class="muted" style="display:block;font-size:8px;margin-top:2px">${e.side==='home'?rep.homeName:rep.awayName}</span></span></div>`).join('');
   const won=rep.winnerCode?rep.winnerCode==='VSW':myGoals>oppGoals;const result=won?(rep.shootout?'VÍTĚZSTVÍ PO NÁJEZDECH':rep.ot?'VÍTĚZSTVÍ PO PRODLOUŽENÍ':'VÍTĚZSTVÍ'):(rep.shootout?'PORÁŽKA PO NÁJEZDECH':rep.ot?'PORÁŽKA PO PRODLOUŽENÍ':'PORÁŽKA');
   openModal('Zápas',`   <section class="live-match-panel" id="live-match-panel">
@@ -5942,10 +6022,14 @@ function reportModal(rep,simulated=1){
     <div class="live-match-controls"><span class="tag" id="live-match-active-lines">Domácí 1. lajna · Hosté 1. lajna</span>
      <label for="live-match-speed" class="muted" style="font-size:11px">Rychlost</label>
      <select id="live-match-speed"><option value="1">Reálný čas · 1 s = 1 s</option><option value="30" selected>1 s = 30 s</option><option value="60">1 s = 1 min</option><option value="300">1 s = 5 min</option><option value="600">1 s = 10 min</option></select>
+     <button class="btn small" data-action="live-match-exit-prestart" id="live-match-exit-prestart">Zavřít</button>
      <button class="btn primary small" data-action="live-match-toggle" id="live-match-toggle">▶ Spustit</button>
      <button class="btn small" data-action="live-match-skip" id="live-match-skip">⏭ Přeskočit zápas</button>
      <button class="btn small live-action-btn" data-action="live-match-tactics" id="live-match-tactics-button" disabled>⚙ Nastavení taktiky</button>
      <button class="btn small live-action-btn" data-action="live-match-goalie-toggle" id="live-match-goalie-toggle" disabled>🧤 Odvolat brankáře</button>
+     <label for="live-match-goalie-select" class="muted live-action-btn" id="live-match-goalie-label" style="font-size:10px" hidden>Brankář:</label>
+     <select id="live-match-goalie-select" class="live-action-btn" aria-label="Vybrat nového brankáře" style="max-width:170px" hidden></select>
+     <button class="btn small live-action-btn" data-action="live-match-goalie-swap" id="live-match-goalie-swap" hidden disabled>🔄 Vyměnit brankáře</button>
      <span class="tag good live-goalie-state" id="live-goalie-status">Brankář v brance</span>
     </div>
     </div>
@@ -5964,7 +6048,7 @@ function reportModal(rep,simulated=1){
    <p class="muted" style="font-size:9px;margin-top:12px">${homeIsUs?`Příjem ze vstupného: ${money(rep.gate||0)}`:'Výjezdové náklady jsou zahrnuté v denním rozpočtu.'} · Aktuální rozpočet: ${mil(state.budget)} Kč</p>${state.champion?renderBracketFromSeries(state.playoff?.allSeries||[]):''}</div>`);
    document.getElementById('modal-backdrop')?.classList.add('match-fullscreen');document.body.classList.add('match-screen-open');
   }
- liveMatchState=buildLiveMatch(rep);initializeLiveSimulation(liveMatchState);applyLiveTacticsToFutureShots();drawLiveMatch();
+ const preMatchReport=JSON.parse(JSON.stringify(rep));liveMatchState=buildLiveMatch(rep);liveMatchState.preMatchReport=preMatchReport;initializeLiveSimulation(liveMatchState);applyLiveTacticsToFutureShots();drawLiveMatch();
  const continueButton=$('#match-report-continue');if(continueButton){continueButton.hidden=false;continueButton.disabled=true;continueButton.textContent='Zápas právě probíhá';continueButton.onclick=()=>{if(liveMatchState&&!liveMatchState.scoreCommitted)return;stopLiveMatch();closeModal();render();};}
 }
 // Dual-thumb line-time control: the two handles mark the cumulative boundaries between all three lines.
@@ -6422,6 +6506,13 @@ body.match-screen-open{overflow:hidden}
     if (!codeOrName) return null;
     const raw = String(codeOrName).trim();
     let code = raw.toUpperCase();
+    if (typeof state !== 'undefined' && state) {
+      const managedCode=String(state.clubBaseCode||'').toUpperCase();
+      const aliases=[state.club,state.clubBaseName,myClub?.(),(state.leagueTeams||[]).flat().find(t=>t?.code==='VSW')?.name,
+        ...(state.sponsors||[]).filter(x=>x?.namingRights).flatMap(x=>[x.clubDisplayName,`${x.name||''} ${state.clubBaseName||''}`])]
+        .filter(Boolean).map(normName);
+      if(raw.toUpperCase()==='VSW'||(managedCode&&aliases.includes(normName(raw))))code=managedCode||code;
+    }
     if (code === 'OTR') code = 'PAN';
     if (code === 'VSW' && typeof state !== 'undefined' && state) code = String(state.clubBaseCode || '').toUpperCase();
     if (!CLUB_LOGO_CODES.has(code)) {
@@ -6451,7 +6542,7 @@ body.match-screen-open{overflow:hidden}
   }
 
   window.getClubLogo = resolveClubLogo;
-  window.setClubCrest = function(el, key, alt){ const s=resolveClubLogo(key); if(s) applyCrestImg(el, s, alt); else el.textContent=String(alt||'').split(' ').map(x=>x[0]).slice(0,2).join('').toUpperCase(); };
+  window.setClubCrest = function(el, key, alt){ if(!el)return; const s=resolveClubLogo(key); applyCrestImg(el, s||initialsClubLogoData(alt||key||'Florbalový klub'), alt||key||''); };
 
   function applyCrestImg(el, logoSrc, altText) {
     if (!el || !logoSrc) return;
@@ -6477,8 +6568,8 @@ body.match-screen-open{overflow:hidden}
       // 1. Sidebar active club crest
       const sideCrest = document.getElementById('side-club-crest');
       if (sideCrest && typeof myClub === 'function') {
-        const src = resolveClubLogo((typeof state!=='undefined'&&state?.clubBaseCode)||myClub());
-        if (src) applyCrestImg(sideCrest, src, myClub());
+        if(window.setClubCrest)window.setClubCrest(sideCrest,(typeof state!=='undefined'&&state?.clubBaseCode)||myClub(),myClub());
+        else {const src=resolveClubLogo((typeof state!=='undefined'&&state?.clubBaseCode)||myClub());if(src)applyCrestImg(sideCrest,src,myClub());}
       }
 
       // 2. Next match hero blocks (.team-block -> .team-logo + .team-label)
