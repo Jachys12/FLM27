@@ -555,7 +555,7 @@ const initials=n=>(n||'?').split(' ').map(x=>x[0]).slice(0,2).join('').toUpperCa
 const crestTag=(key,alt)=>window.getClubLogo?`<img class="club-logo-img" src="${window.getClubLogo(key)}" alt="${String(alt||'').replace(/"/g,'&quot;')}">`:initials(alt);
 const calendarTeamMark=(key,name)=>{const src=window.getClubLogo?window.getClubLogo(key):null;return `<span class="calendar-team-mark"><span>${initials(name)}</span>${src?`<img src="${src}" alt="" onerror="this.style.display='none'">`:''}</span>`;};
 const firstNames=['Adam','Matěj','Jakub','Tomáš','Filip','Ondřej','Daniel','Dominik','David','Jan','Vojtěch','Lukáš','Šimon','Petr','Marek','Tadeáš','Michal','Radek','Štěpán','Patrik','Robin','Samuel','Kryštof','Antonín','Milan','Viktor','Aleš','Erik','Šimon','Václav','Karel','Jaroslav'];
-const lastNames=['Novotný','Dvořák','Černý','Procházka','Kučera','Veselý','Horák','Němec','Pokorný','Marek','Pospíšil','Hájek','Jelínek','Král','Růžička','Beneš','Fiala','Sedláček','Bartoš','Urban','Kovář','Navrátil','Blažek','Šimek','Holub','Kříž','Kadlec','Vlček','Mareš','Šťastný'];
+const lastNames=['Novotný','Dvořák','Černý','Procházka','Kučera','Veselý','Horák','Němec','Pokorný','Marek','Pospíšil','Hájek','Jelínek','Král','Růžička','Beneš','Fiala','Sedláček','Bartoš','Urban','Kovář','Navrátil','Blažek','Šimek','Holub','Kříž','Kadlec','Vlček','Mareš','Šťastný','Bartoň','Beran','Bílek','Bláha','Boháč','Bouška','Brabec','Brož','Cihlář','Čermák','Červenka','Doležal','Dušek','Farský','Formánek','Fučík','Gajdoš','Havel','Havlíček','Hejda','Hlaváč','Holeček','Holý','Hrdlička','Hruška','Janda','Janoušek','Jaroš','Jílek','Jirásek','Karásek','Kavan','Klíma','Kopecký','Koutný','Kováč','Krejčí','Křížek','Kubík','Kunc','Kvasnička','Linhart','Mach','Macháček','Malý','Matějka','Mikulášek','Moravec','Mrázek','Musil','Novák','Odehnal','Pavlík','Pešek','Polák','Prokop','Přikryl','Říha','Sýkora','Ševčík','Štěpánek','Tichý','Toman','Tomášek','Vacek','Valenta','Vaněk','Vávra','Vondráček','Zeman','Zouhar','Žák'];
 // Soupisky: skutečná jména jsou přepsaná z veřejných soupisek a sezonního přestupového přehledu.
 // Věk, pozice (pokud zdroj neuvádí) a OVR jsou herní odhady; nejsou to oficiální atributy.
 const SEEDS=[
@@ -2526,7 +2526,7 @@ function rebuildDivisionPlayoffRoot(root,div,date){
 }
 function advanceCompletedPostseasonRoots(){
  const ns=state.nationalPostseason;
- const finish=(root,advance)=>{if(!root||root.stage==='done'||!Array.isArray(root.series)||!root.series.length)return false;root.series.forEach(reconcileSeries);if(root.series.every(x=>x.done)){advance();return true;}return false;};
+ const finish=(root,advance)=>{if(!root||root.stage==='done'||!Array.isArray(root.series)||!root.series.length||root.series.some(series=>(series.games||[]).some(game=>game.pendingLiveResult)))return false;root.series.forEach(reconcileSeries);if(root.series.every(x=>x.done)){advance();return true;}return false;};
  let changed=false;
  changed=finish(state.playoff,finishPlayoffRound)||changed;
  changed=finish(state.playdown,advancePlaydownRound)||changed;
@@ -2678,7 +2678,7 @@ function simulateSeriesSet(seriesSet,roundName,date,shouldStop=null,teamsUsed=nu
   const scores=simulateScore(homeCode,awayCode,{decisive:true,postseason:true});
   const detail=makeDetailedReport(homeCode,awayCode,scores,date,roundName),firstTeamWon=scores.winnerCode===series.homeCode;
   series.winsHome+=firstTeamWon?1:0;series.winsAway+=firstTeamWon?0:1;
-  series.games.push({date:detail.date,home:homeCode,away:awayCode,h:scores.home,a:scores.away,winnerCode:scores.winnerCode,ot:!!scores.ot,shootout:scores.shootout||null,report:detail});
+  const game={date:detail.date,home:homeCode,away:awayCode,h:scores.home,a:scores.away,winnerCode:scores.winnerCode,ot:!!scores.ot,shootout:scores.shootout||null,report:detail};series.games.push(game);
   if(series.winsHome>=(series.winsNeeded||4)||series.winsAway>=(series.winsNeeded||4))series.done=true;
   if(homeCode==='VSW'||awayCode==='VSW'){
    const isHome=homeCode==='VSW',gf=isHome?scores.home:scores.away,ga=isHome?scores.away:scores.home;applyDetailedUserStats(detail);
@@ -2686,7 +2686,7 @@ function simulateSeriesSet(seriesSet,roundName,date,shouldStop=null,teamsUsed=nu
    state.players.forEach(p=>p.morale=clamp(p.morale+(won?1:-1),20,100));const opp=getTeam(isHome?awayCode:homeCode).name;let gate=0;
    if(isHome){const stadiumRevenue=postStadiumMatchRevenue(opp,roundName);gate=stadiumRevenue.ticket;}else financePost('expense','Cestování',12000,`${roundName} · výjezd na utkání do ${opp}`);
    rewardUpset(scores.winnerCode,isHome?awayCode:homeCode,scores.strengths,roundName);
-   userReport={...detail,opp,won,isHome,gate};state.history.push({opponent:opp,gf,ga,result:won?'V':'P',winnerCode:scores.winnerCode,decidedBy:scores.decidedBy,round:roundName,date:detail.date,home:isHome,playoff:true,ot:!!scores.ot,shootout:!!scores.shootout});injuryCheck();syncLoanPlayersToParent();
+   userReport={...detail,opp,won,isHome,gate};state.history.push({opponent:opp,gf,ga,result:won?'V':'P',winnerCode:scores.winnerCode,decidedBy:scores.decidedBy,round:roundName,date:detail.date,home:isHome,playoff:true,ot:!!scores.ot,shootout:!!scores.shootout});injuryCheck();syncLoanPlayersToParent();game.pendingLiveResult=!(typeof shouldStop==='function'&&shouldStop());
    if(typeof shouldStop==='function'&&shouldStop())break;
   }
  }
@@ -2727,11 +2727,11 @@ function finishNationalBarrage(ns){
 }
 function simulateNationalPostseasonWeek(shouldStop=null,date=state.currentDate,teamsUsed=null){
  const ns=state.nationalPostseason;if(!ns)return null;const stopped=()=>typeof shouldStop==='function'&&shouldStop();let userReport=null;teamsUsed=teamsUsed||new Set();
- if(!stopped()&&ns.firstLeaguePlayoff&&ns.firstLeaguePlayoff.stage!=='done'&&ns.firstLeaguePlayoff.series?.length){const root=ns.firstLeaguePlayoff,r=simulateSeriesSet(root.series,root.roundName,date,shouldStop,teamsUsed);if(r)userReport=r;if(!stopped()&&root.series.every(x=>x.done))finishPlayoffRound(root);}
- Object.values(ns.groups||{}).forEach(group=>{if(stopped()||group.stage==='done'||!group.series?.length)return;const r=simulateSeriesSet(group.series,group.roundName,date,shouldStop,teamsUsed);if(r)userReport=r;if(!stopped())advanceNationalGroupRound(group);});
- if(!stopped()&&ns.firstLeaguePlaydown?.stage!=='done'&&ns.firstLeaguePlaydown?.series?.length){const r=simulateSeriesSet(ns.firstLeaguePlaydown.series,ns.firstLeaguePlaydown.roundName,date,shouldStop,teamsUsed);if(r)userReport=r;if(!stopped())advanceFirstLeaguePlaydown(ns);}
+ if(!stopped()&&ns.firstLeaguePlayoff&&ns.firstLeaguePlayoff.stage!=='done'&&ns.firstLeaguePlayoff.series?.length){const root=ns.firstLeaguePlayoff,r=simulateSeriesSet(root.series,root.roundName,date,shouldStop,teamsUsed);if(r)userReport=r;if(!stopped()&&!r&&root.series.every(x=>x.done))finishPlayoffRound(root);}
+ Object.values(ns.groups||{}).forEach(group=>{if(stopped()||group.stage==='done'||!group.series?.length)return;const r=simulateSeriesSet(group.series,group.roundName,date,shouldStop,teamsUsed);if(r)userReport=r;if(!stopped()&&!r)advanceNationalGroupRound(group);});
+ if(!stopped()&&ns.firstLeaguePlaydown?.stage!=='done'&&ns.firstLeaguePlaydown?.series?.length){const r=simulateSeriesSet(ns.firstLeaguePlaydown.series,ns.firstLeaguePlaydown.roundName,date,shouldStop,teamsUsed);if(r)userReport=r;if(!stopped()&&!r)advanceFirstLeaguePlaydown(ns);}
  const barrageStarted=!stopped()?startNationalBarrageIfReady(ns,date):false;
- if(!stopped()&&!barrageStarted&&ns.barrage?.stage==='round1'&&ns.barrage.series?.length){const r=simulateSeriesSet(ns.barrage.series,ns.barrage.roundName,date,shouldStop,teamsUsed);if(r)userReport=r;if(!stopped())finishNationalBarrage(ns);}
+ if(!stopped()&&!barrageStarted&&ns.barrage?.stage==='round1'&&ns.barrage.series?.length){const r=simulateSeriesSet(ns.barrage.series,ns.barrage.roundName,date,shouldStop,teamsUsed);if(r)userReport=r;if(!stopped()&&!r)finishNationalBarrage(ns);}
  if(ns.groups)Object.values(ns.groups).forEach(g=>{g.nextDate=addDaysISO(date,7);});if(ns.firstLeaguePlayoff)ns.firstLeaguePlayoff.nextDate=addDaysISO(date,7);if(ns.firstLeaguePlaydown)ns.firstLeaguePlaydown.nextDate=addDaysISO(date,7);if(ns.barrage?.stage==='round1')ns.barrage.nextDate=addDaysISO(date,7);ns.nextDate=addDaysISO(date,7);
  return userReport;
 }
@@ -2790,8 +2790,8 @@ function finishPostseasonSafety(){
 function simulatePlayoffWeek(shouldStop=null,scheduledDate=null){
  const date=scheduledDate||getDateForPlayoff()||addDaysISO(state.currentDate,1),stopped=()=>typeof shouldStop==='function'&&shouldStop();let userReport=null;
  ensurePostseasonRoots(state.currentDate);pruneDuplicateActiveSeries();const teamsUsed=new Set();
- if(state.playoff&&state.playoff.stage!=='done'&&state.playoff.series?.length){userReport=simulateSeriesSet(state.playoff.series,state.playoff.roundName,date,shouldStop,teamsUsed);if(!stopped()&&playoffRoundDone())finishPlayoffRound();}
- if(!stopped()&&state.playdown&&state.playdown.stage!=='done'&&state.playdown.series?.length){const rep=simulateSeriesSet(state.playdown.series,state.playdown.roundName,date,shouldStop,teamsUsed);if(rep)userReport=rep;if(!stopped()&&state.playdown.series.every(s=>s.done))advancePlaydownRound();}
+ if(state.playoff&&state.playoff.stage!=='done'&&state.playoff.series?.length){userReport=simulateSeriesSet(state.playoff.series,state.playoff.roundName,date,shouldStop,teamsUsed);if(!stopped()&&!userReport&&playoffRoundDone())finishPlayoffRound();}
+ if(!stopped()&&state.playdown&&state.playdown.stage!=='done'&&state.playdown.series?.length){const rep=simulateSeriesSet(state.playdown.series,state.playdown.roundName,date,shouldStop,teamsUsed);if(rep)userReport=rep;if(!stopped()&&!rep&&state.playdown.series.every(s=>s.done))advancePlaydownRound();}
  if(!stopped()){const rep=simulateNationalPostseasonWeek(shouldStop,date,teamsUsed);if(rep)userReport=rep;}
  if(state.playoff)state.playoff.week=(state.playoff.week||0)+1;
  const poDone=!state.playoff||state.playoff.stage==='done',pdDone=!state.playdown||state.playdown.stage==='done',nlDone=nationalPostseasonDone();
@@ -3550,7 +3550,7 @@ function normaliseState(s){
  s.clubBaseName=s.clubBaseName||cleanClubBaseName(s.club||'Tvůj klub',s.clubBaseCode||'');
  s.leagueTeams=s.leagueTeams||cloneSeeds();s.fixtures=s.fixtures||[];s.fixtures.forEach(f=>{const h=Number(f.goalsFor),a=Number(f.goalsAgainst);if(f.played&&f.ot&&!f.shootout&&Number.isFinite(h)&&Number.isFinite(a)&&Math.abs(h-a)>1){f.ot=false;f.decidedBy='regulation';}});migrateNationalLeagueStructure(s);registerTitleSponsorsFromTeamNames([...s.leagueTeams,SWEDISH_TEAMS]);s.fixtures.forEach(f=>{if(!f.played&&Number(f.round)>0){const ix=Number(String(f.id||'').match(/_(\d+)$/)?.[1]||0),div=Number(f.division)||0,base=addDaysISO(dateForRound(Number(f.round),s.season||2026,s.preseasonWeekIncluded!==false),fixtureScheduleOffset(Number(f.round),ix,div,f.homeCode,f.awayCode));if(div<2)f.date=base>(s.currentDate||'')?base:addDaysISO(s.currentDate||'2026-09-01',1);}});s.division=s.division??0;s.phase=s.phase||'regular';s.week=s.week||1;
  s.news=s.news||[];s.news.forEach(n=>{if(typeof n.read!=='boolean')n.read=true;});s.newsUnreadFilters=s.newsUnreadFilters&&typeof s.newsUnreadFilters==='object'?s.newsUnreadFilters:{};s.monthlyDevelopment=Array.isArray(s.monthlyDevelopment)?s.monthlyDevelopment:[];s.monthlyDevelopmentMonth=s.monthlyDevelopmentMonth||s.currentDate.slice(0,7);s.youth=s.youth||[];s.u21=s.u21||[];s.pendingYouthGraduates=Array.isArray(s.pendingYouthGraduates)?s.pendingYouthGraduates:[];s.academyProcessedSeason=Number.isFinite(Number(s.academyProcessedSeason))?Number(s.academyProcessedSeason):Math.max(0,(Number(s.season)||2026)-1);s.history=s.history||[];repairLegacyTiedRegularFixtures(s);delete s.freeAgents;delete s.aiFreeAgents;s.youthTryout=s.youthTryout||null;s.lastYouthTryoutMonth=s.lastYouthTryoutMonth||'';s.nextYouthScoutingDate=s.nextYouthScoutingDate||s.currentDate;s.playoffRecord=s.playoffRecord||{w:0,l:0};s.playdown=s.playdown||null;s.nationalPostseason=s.nationalPostseason||null;
- [s.playoff,s.playdown,s.nationalPostseason?.firstLeaguePlayoff,s.nationalPostseason?.firstLeaguePlaydown,s.nationalPostseason?.barrage,...Object.values(s.nationalPostseason?.groups||{})].forEach(root=>{if(!root)return;root.allSeries=uniqueSeries(root.allSeries||[]);root.series=(root.series||[]).map(x=>reconcileSeries(x));});if(s.playoff&&s.playoff.division==null){const managedDivision=(s.leagueTeams||[]).findIndex(group=>group.some(team=>team.code==='VSW'));s.playoff.division=managedDivision>=0?managedDivision:clamp(Number(s.division)||0,0,1);}s.records=s.records||{w:0,l:0,gf:0,ga:0};s.seasonAwardsPublished=!!s.seasonAwardsPublished;s.statsView=['team','league'].includes(s.statsView)?s.statsView:'team';s.statsDivision=Number.isFinite(Number(s.statsDivision))?Number(s.statsDivision):Number(s.division)||0;s.statsTeam=s.statsTeam||'VSW';s.statsSort=s.statsSort||'p';s.statsPosition=s.statsPosition||'all';s.statsAgeMin=Number(s.statsAgeMin)||14;s.statsAgeMax=Number(s.statsAgeMax)||45;s.players=s.players||[];s.monthlyPlayerStats=s.monthlyPlayerStats||{};s.monthlyStatsMonth=s.monthlyStatsMonth||s.currentDate.slice(0,7);s.youthGenerationSeason=Number(s.youthGenerationSeason)||0;
+ [s.playoff,s.playdown,s.nationalPostseason?.firstLeaguePlayoff,s.nationalPostseason?.firstLeaguePlaydown,s.nationalPostseason?.barrage,...Object.values(s.nationalPostseason?.groups||{})].forEach(root=>{if(!root)return;root.allSeries=uniqueSeries(root.allSeries||[]);root.series=(root.series||[]).map(x=>reconcileSeries(x));[...(root.allSeries||[]),...(root.series||[])].forEach(series=>(series.games||[]).forEach(game=>{delete game.pendingLiveResult;}));});if(s.playoff&&s.playoff.division==null){const managedDivision=(s.leagueTeams||[]).findIndex(group=>group.some(team=>team.code==='VSW'));s.playoff.division=managedDivision>=0?managedDivision:clamp(Number(s.division)||0,0,1);}s.records=s.records||{w:0,l:0,gf:0,ga:0};s.seasonAwardsPublished=!!s.seasonAwardsPublished;s.statsView=['team','league'].includes(s.statsView)?s.statsView:'team';s.statsDivision=Number.isFinite(Number(s.statsDivision))?Number(s.statsDivision):Number(s.division)||0;s.statsTeam=s.statsTeam||'VSW';s.statsSort=s.statsSort||'p';s.statsPosition=s.statsPosition||'all';s.statsAgeMin=Number(s.statsAgeMin)||14;s.statsAgeMax=Number(s.statsAgeMax)||45;s.players=s.players||[];s.monthlyPlayerStats=s.monthlyPlayerStats||{};s.monthlyStatsMonth=s.monthlyStatsMonth||s.currentDate.slice(0,7);s.youthGenerationSeason=Number(s.youthGenerationSeason)||0;
  // Migrate legacy academy groups by age: U17 is under 17, U19 is 17–19.
  const academyPlayers=[...(s.youth||[]),...(s.u21||[])],seenAcademy=new Set();s.youth=[];s.u21=[];academyPlayers.forEach(p=>{if(!p||seenAcademy.has(p.id))return;seenAcademy.add(p.id);if(Number(p.age)<17)s.youth.push(p);else s.u21.push(p);});
  const hadSavedLineAssignments=s.players.some(p=>p&&p.line!==undefined&&p.line!==null);
@@ -4094,7 +4094,7 @@ function simulateScore(homeCode,awayCode,options={}){
  };
  [H,A].forEach(team=>{team.specialUnits={pp1:makeSpecialUnit(team,'pp1'),pp2:makeSpecialUnit(team,'pp2'),pk1:makeSpecialUnit(team,'pk1'),pk2:makeSpecialUnit(team,'pk2')};});
  const unitFor=(team,opponent,second)=>{
-  const own=penaltyEvents.filter(p=>p.team===team.code&&second>=p.second&&second<p.second+p.duration),other=penaltyEvents.filter(p=>p.team===opponent.code&&second>=p.second&&second<p.second+p.duration);
+  const own=penaltyEvents.filter(p=>p.team===team.code&&second>=p.second&&second<(p.endSecond??p.second+p.duration)),other=penaltyEvents.filter(p=>p.team===opponent.code&&second>=p.second&&second<(p.endSecond??p.second+p.duration));
   if(other.length>own.length){const key=other.length>1?'pp2':'pp1';return team.specialUnits[key]||lineAt(team,second);}
   if(own.length>other.length){const key=own.length>1?'pk2':'pk1';return team.specialUnits[key]||lineAt(team,second);}
   return lineAt(team,second);
@@ -4205,8 +4205,10 @@ function simulateScore(homeCode,awayCode,options={}){
  regulation.sort((a,b)=>a.second-b.second);
  regulation.forEach(x=>{
   const opponent=x.team===H?A:H;
-  const powerPlay=penaltyEvents.some(p=>p.team===opponent.code&&x.second>=p.second&&x.second<p.second+p.duration);
-  resolveShot(x.team,opponent,x.side,x.second,powerPlay,false);
+  const serving=penaltyEvents.filter(p=>p.team===opponent.code&&x.second>=p.second&&x.second<(p.endSecond??p.second+p.duration));
+  const ownPenalties=penaltyEvents.filter(p=>p.team===x.team.code&&x.second>=p.second&&x.second<(p.endSecond??p.second+p.duration));
+  const powerPlay=serving.length>ownPenalties.length,goal=resolveShot(x.team,opponent,x.side,x.second,powerPlay,false);
+  if(goal&&powerPlay)serving.forEach(p=>{p.endSecond=x.second;});
  });
  let homeGoals=H.match.goals.length,awayGoals=A.match.goals.length,ot=false,shootout=null,winnerCode=null,otSeconds=0;
  const regulationHomeGoals=homeGoals,regulationAwayGoals=awayGoals;
@@ -4471,8 +4473,36 @@ function applyDetailedUserStats(rep){
 function allUserMatchReports(){
  const out=[],seen=new Set(),add=rep=>{if(!rep||!(rep.homeCode==='VSW'||rep.awayCode==='VSW'))return;const key=[rep.date,rep.homeCode,rep.awayCode,rep.round,rep.home,rep.away].join('|');if(seen.has(key))return;seen.add(key);out.push(rep);};
  (state.fixtures||[]).forEach(f=>{if(f.played&&f.report)add(f.report);});
- const roots=[state.playoff,state.playdown];roots.forEach(root=>{if(!root)return;[...(root.allSeries||[]),...(root.series||[])].forEach(series=>(series.games||[]).forEach(game=>add(game.report)));});
+ const ns=state.nationalPostseason||{},roots=[state.playoff,state.playdown,ns.firstLeaguePlayoff,ns.firstLeaguePlaydown,ns.barrage,...Object.values(ns.groups||{})];roots.forEach(root=>{if(!root)return;[...(root.allSeries||[]),...(root.series||[])].forEach(series=>(series.games||[]).forEach(game=>add(game.report)));});
  return out;
+}
+function updatePostseasonLiveResult(rep,oldWinner){
+ const ns=state.nationalPostseason||{},roots=[state.playoff,state.playdown,ns.firstLeaguePlayoff,ns.firstLeaguePlaydown,ns.barrage,...Object.values(ns.groups||{})],activeRoots=new Set(),isHome=rep.homeCode==='VSW';
+ roots.forEach(root=>{
+  if(!root)return;
+  [...(root.allSeries||[]),...(root.series||[])].forEach(series=>(series.games||[]).forEach(game=>{
+   if(String(game.date||'')!==String(rep.date||'')||game.home!==rep.homeCode||game.away!==rep.awayCode)return;
+   game.h=rep.home;game.a=rep.away;game.winnerCode=rep.winnerCode;game.ot=!!rep.ot;game.shootout=rep.shootout||null;game.decidedBy=rep.decidedBy;game.report=rep;delete game.pendingLiveResult;
+   reconcileSeries(series);if((root.series||[]).includes(series))activeRoots.add(root);
+  }));
+ });
+ const history=(state.history||[]).find(h=>String(h.date||'')===String(rep.date||'')&&h.home===isHome&&String(h.round??'')===String(rep.round??''))||
+  (state.history||[]).find(h=>String(h.date||'')===String(rep.date||'')&&h.home===isHome);
+ if(history){history.gf=isHome?rep.home:rep.away;history.ga=isHome?rep.away:rep.home;history.result=rep.winnerCode==='VSW'?'V':'P';history.winnerCode=rep.winnerCode;history.decidedBy=rep.decidedBy;history.ot=!!rep.ot;history.shootout=!!rep.shootout;}
+ if((oldWinner===rep.homeCode||oldWinner===rep.awayCode)&&oldWinner!==rep.winnerCode&&(oldWinner==='VSW'||rep.winnerCode==='VSW')){
+  const oldWin=oldWinner==='VSW',newWin=rep.winnerCode==='VSW';state.playoffRecord=state.playoffRecord||{w:0,l:0};
+  state.playoffRecord[oldWin?'w':'l']=Math.max(0,(Number(state.playoffRecord[oldWin?'w':'l'])||0)-1);state.playoffRecord[newWin?'w':'l']=(Number(state.playoffRecord[newWin?'w':'l'])||0)+1;
+ }
+ activeRoots.forEach(root=>{
+  if(!root.series?.length||!root.series.every(series=>series.done))return;
+  if(root===state.playoff)finishPlayoffRound();
+  else if(root===state.playdown)advancePlaydownRound();
+  else if(root===ns.firstLeaguePlayoff)finishPlayoffRound(root);
+  else if(root===ns.firstLeaguePlaydown)advanceFirstLeaguePlaydown(ns);
+  else if(root===ns.barrage)finishNationalBarrage(ns);
+  else advanceNationalGroupRound(root);
+ });
+ if(activeRoots.size){completePostseasonIfDone();}
 }
 function reconcileCurrentSeasonPlayerStats(){
  if(!state||!Array.isArray(state.players))return 0;
@@ -5162,7 +5192,7 @@ function liveGenerateFuturePenalties(s,side,fromSecond,endSecond){
  const ratio=clamp(Math.exp(((current.fouls||0)-(base.fouls||0))*.12+((current.press||0)-(base.press||0))*.025),.55,2.0),out=[];
  for(let chunk=Math.floor(Math.max(0,fromSecond)/300);chunk<Math.ceil(endSecond/300);chunk++){
   const rng=liveRng(liveShotSeed(s,side,chunk+8000)),count=liveSamplePoisson(baseCount/12*ratio,rng),start=chunk*300;
-  for(let i=0;i<count;i++){const time=start+rng()*300;if(time<=fromSecond||time>endSecond)continue;out.push({side,start:time,end:time+120,playerName:'Hráč',generated:true});}
+  for(let i=0;i<count;i++){const time=start+rng()*300;if(time<=fromSecond||time>endSecond)continue;out.push({side,start:time,end:time+120,duration:120,playerName:'Hráč',generated:true});}
  }
  return out;
 }
@@ -5276,7 +5306,7 @@ function buildLiveMatch(rep){
  // Older saved reports can contain a regulation tie without the new tiebreak fields.
  if(Number(rep.home)===Number(rep.away)&&!rep.winnerCode){rep.ot=true;rep.otSeconds=Math.max(300,Number(rep.otSeconds)||300);rep.decidedBy='overtime';rep.shootout=null;}
  const shootoutStartSeconds=3600+(rep.shootout?Math.max(300,Number(rep.otSeconds)||300):0);
- const shootoutAttempts=(rep.shootout?.rounds||[]).flatMap(r=>[{round:r.round,side:'home',player:r.home?.player||'—',goal:!!r.home?.goal,suddenDeath:!!r.suddenDeath},{round:r.round,side:'away',player:r.away?.player||'—',goal:!!r.away?.goal,suddenDeath:!!r.suddenDeath}]).map((a,i)=>({...a,timeSeconds:shootoutStartSeconds+(i+1)*12}));
+ const shootoutAttempts=(rep.shootout?.rounds||[]).flatMap(r=>[{round:r.round,side:'home',player:r.home?.player||'—',goal:!!r.home?.goal,suddenDeath:!!r.suddenDeath},{round:r.round,side:'away',player:r.away?.player||'—',goal:!!r.away?.goal,suddenDeath:!!r.suddenDeath}]).map((a,i)=>({...a,timeSeconds:shootoutStartSeconds+(i+1)*12,announced:false}));
  const maxGameSeconds=rep.shootout?shootoutStartSeconds+Math.max(24,shootoutAttempts.length*12):3600+(rep.ot?Math.max(300,Number(rep.otSeconds)||300):0);
  const makeSide=(side,total)=>{
   const code=side==='home'?rep.homeCode:rep.awayCode,activeIds=rep[side==='home'?'homeActiveIds':'awayActiveIds']||[];
@@ -5299,7 +5329,7 @@ function buildLiveMatch(rep){
    });
    const remaining=Math.max(0,Math.round(Number(total)||0)-goals.length);
    for(let i=0;i<remaining;i++){
-    const player=pickLiveShooter(roster,weights),timeSeconds=Math.random()*maxGameSeconds;
+    const player=pickLiveShooter(roster,weights),timeSeconds=Math.random()*(rep.shootout?shootoutStartSeconds:maxGameSeconds);
     shots.push({side,timeSeconds,minute:timeSeconds/60,goal:false,normalGoal:false,playerId:player?.id||'',playerName:player?.name||'Neznámý hráč',shootingSkill:player?.skills?.shooting||player?.ovr||65,assistName:'',assistId:'',period:Math.min(4,Math.floor(timeSeconds/1200)+1)});
    }
   }
@@ -5329,11 +5359,11 @@ function buildLiveMatch(rep){
  });
  ['home','away'].forEach(side=>{const own=shots.filter(x=>x.side===side),sum=own.reduce((n,x)=>n+x.baseXg,0),target=Number(side==='home'?stats.xgHome:stats.xgAway)||0;LIVE_XG_SCALE[side]=(sum>0&&target>0)?clamp(target/sum,.35,2.5):1;});
  shots.forEach(shot=>placeLiveShot(shot));
- const penalties=(rep.events||[]).filter(e=>e.kind==='penalty').map(e=>({side:e.side,start:liveEventTime(e),end:liveEventTime(e)+(Number(e.duration)||120),playerName:e.scorer||'Hráč'})).sort((a,b)=>a.start-b.start);
+ const penalties=(rep.events||[]).filter(e=>e.kind==='penalty').map(e=>({side:e.side,start:liveEventTime(e),end:liveEventTime(e)+(Number(e.duration)||120),duration:Number(e.duration)||120,playerName:e.scorer||'Hráč'})).sort((a,b)=>a.start-b.start);
  // A power-play goal immediately ends the oldest active minor penalty against the scoring team.
  shots.filter(x=>x.goal).sort((a,b)=>a.timeSeconds-b.timeSeconds).forEach(goal=>{
   const serving=penalties.filter(p=>p.side!==goal.side&&goal.timeSeconds>=p.start&&goal.timeSeconds<p.end).sort((a,b)=>a.start-b.start);
-  if(serving.length){goal.powerPlay=true;serving[0].end=goal.timeSeconds;}
+  if(serving.length){goal.powerPlay=true;serving.forEach(p=>{p.end=goal.timeSeconds;});}
  });
  // Tag every shot that occurred before the penalty was terminated.
  shots.forEach(shot=>{
@@ -5495,7 +5525,7 @@ function finalizeLiveMatch(s){
  ['home','away'].forEach(side=>{const goalie=liveSideGoalie(s,side),oldSideToi=s.originalPlayerToi?.[side]||{};if(goalie){const oldGain=(Number(oldSideToi[goalie.id])||0)/3600*12,newGain=livePlayerTimeOnIce(s,side,goalie,fieldEndSeconds)/3600*12;goalie.fatigue=clamp((Number(goalie.fatigue)||0)-oldGain+newGain,0,100);}});
  st.playerToiHome={};st.playerToiAway={};['home','away'].forEach(side=>{const fieldSeconds=rep.shootout?Math.min(s.gameSeconds,Number(s.shootoutStartSeconds)||s.gameSeconds):s.gameSeconds;liveSidePlayers(s,side).forEach(player=>{st[side==='home'?'playerToiHome':'playerToiAway'][player.id]=Math.round(livePlayerTimeOnIce(s,side,player,fieldSeconds));});const g=liveSideGoalie(s,side);if(g)st[side==='home'?'playerToiHome':'playerToiAway'][g.id]=Math.round(livePlayerTimeOnIce(s,side,g,fieldSeconds));});st.actualMatchSeconds=fieldEndSeconds;
  const possessionTotal=(Number(s.possessionSeconds?.home)||0)+(Number(s.possessionSeconds?.away)||0);if(possessionTotal>0){st.possHome=Math.round((Number(s.possessionSeconds.home)||0)/possessionTotal*100);st.possAway=100-st.possHome;}
- const penaltyEvents=(s.penalties||[]).filter(p=>p.start<=s.gameSeconds).map(p=>{const time=Math.floor(p.start),clock=livePeriodClock(time);return {period:clock.period,minute:Math.floor(clock.inside/60)+1,secondOfMinute:Math.floor(clock.inside%60),timeSeconds:time,side:p.side,kind:'penalty',duration:Math.max(0,Math.round((p.end-p.start)||120)),scorer:p.playerName||'Hráč',text:`Vyloučení hráče · ${Math.round((p.end-p.start)||120)/60} min`};});
+ const penaltyEvents=(s.penalties||[]).filter(p=>p.start<=s.gameSeconds).map(p=>{const time=Math.floor(p.start),clock=livePeriodClock(time),duration=Math.max(0,Math.round(Number(p.duration)||120));return {period:clock.period,minute:Math.floor(clock.inside/60)+1,secondOfMinute:Math.floor(clock.inside%60),timeSeconds:time,side:p.side,kind:'penalty',duration,scorer:p.playerName||'Hráč',text:`Vyloučení hráče · ${duration/60} min`};});
  st.penHome=penaltyEvents.filter(e=>e.side==='home').length;st.penAway=penaltyEvents.filter(e=>e.side==='away').length;st.penMinHome=st.penHome*2;st.penMinAway=st.penAway*2;
  rep.events=(rep.events||[]).filter(e=>e.kind!=='penalty').concat(penaltyEvents).sort((a,b)=>liveEventTime(a)-liveEventTime(b));
  rep.homeXg=st.xgHome;rep.awayXg=st.xgAway;
@@ -5509,12 +5539,7 @@ function finalizeLiveMatch(s){
   fixture.goalsFor=rep.home;fixture.goalsAgainst=rep.away;fixture.winnerCode=rep.winnerCode;fixture.ot=!!rep.ot;fixture.shootout=rep.shootout||null;fixture.decidedBy=rep.decidedBy;fixture.report=rep;
   const history=(state.history||[]).find(h=>h.date===rep.date&&h.round===rep.round);
   if(history){history.gf=newGF;history.ga=newGA;history.result=rep.winnerCode==='VSW'?'V':'P';history.winnerCode=rep.winnerCode;history.decidedBy=rep.decidedBy;history.ot=!!rep.ot;history.shootout=!!rep.shootout;}
- }else{
-  const roots=[state.playoff,state.playdown].filter(Boolean);
-  roots.forEach(root=>[...(root.allSeries||[]),...(root.series||[])].forEach(series=>(series.games||[]).forEach(game=>{
-   if(game.date===rep.date&&game.home===rep.homeCode&&game.away===rep.awayCode){game.h=rep.home;game.a=rep.away;game.winnerCode=rep.winnerCode;game.ot=!!rep.ot;game.shootout=rep.shootout||null;game.report=rep;}
-  })));
- }
+ }else updatePostseasonLiveResult(rep,oldWinner);
  reconcileCurrentSeasonPlayerStats();
  refreshLiveReportDetails(s);save();
 }
@@ -5537,6 +5562,7 @@ function drawLiveMatch(){
  if(goalBanner){
   if(s.pendingOvertime){goalBanner.hidden=false;goalBanner.classList.remove('show');void goalBanner.offsetWidth;goalBanner.classList.add('show');goalBanner.style.setProperty('--gb-bg','#0f4c6e');goalBanner.style.setProperty('--gb-fg','#ffffff');const otMin=Math.round((Number(s.rep.otSeconds)||300)/60);goalBanner.innerHTML=`<div class="goal-badge">⏱</div><div><div class="goal-word">PRODLOUŽENÍ</div><div class="goal-scorer">${s.rep.homeName} ${'–'} ${s.rep.awayName}</div><div class="goal-assist">Po základní hrací době je nerozhodno · hraje se ${otMin} min na první gól</div></div><div class="goal-time">PROD.</div>`;}
   else if(s.pendingGoal){const g=s.pendingGoal,t=livePeriodClock(g.timeSeconds),assist=g.assistName||'Bez asistence';goalBanner.hidden=false;goalBanner.classList.remove('show');void goalBanner.offsetWidth;goalBanner.classList.add('show');{const gc=(g.side==='home'?s.homeClubColor:s.awayClubColor)||'#1e624e',gf=(g.side==='home'?s.homeClubContrast:s.awayClubContrast)||'#ffffff';goalBanner.style.setProperty('--gb-bg',gc);goalBanner.style.setProperty('--gb-fg',gf);}goalBanner.innerHTML=`<div class="goal-badge">⚽</div><div><div class="goal-word">GÓÓÓL · ${g.side==='home'?s.rep.homeName:s.rep.awayName}${g.powerPlay?' <span class=\"goal-pp-label\">PP GÓL</span>':''}${g.emptyNetGoal?' <span class=\"goal-pp-label\">EN</span>':''}</div><div class="goal-scorer">${g.playerName||'Střelec'}</div><div class="goal-assist">ASISTENCE: ${assist}</div></div><div class="goal-time">${t.period===4?'PROD.':`${t.period}. TŘ.`} ${formatLiveClock(t.inside)}</div>`;}
+  else if(s.pendingShootoutAttempt){const a=s.pendingShootoutAttempt,team=a.side==='home'?s.rep.homeName:s.rep.awayName,color=a.side==='home'?s.homeClubColor:s.awayClubColor;goalBanner.hidden=false;goalBanner.classList.remove('show');void goalBanner.offsetWidth;goalBanner.classList.add('show');goalBanner.style.setProperty('--gb-bg',color||'#0f4c6e');goalBanner.style.setProperty('--gb-fg','#ffffff');goalBanner.innerHTML=`<div class="goal-badge">🎯</div><div><div class="goal-word">NÁJEZD · ${team}</div><div class="goal-scorer">${a.player}</div><div class="goal-assist">${a.goal?'Proměněn':'Neúspěšný'}</div></div><div class="goal-time">${a.round}. SÉRIE</div>`;}
   else if(s.pendingEmptyNet&&Date.now()<(Number(s.pendingEmptyNetUntil)||0)){const side=s.pendingEmptyNet.side,team=side==='home'?s.rep.homeName:s.rep.awayName,gc=(side==='home'?s.homeClubColor:s.awayClubColor)||'#1e624e',gf=(side==='home'?s.homeClubContrast:s.awayClubContrast)||'#ffffff';goalBanner.hidden=false;goalBanner.classList.remove('show');void goalBanner.offsetWidth;goalBanner.classList.add('show');goalBanner.style.setProperty('--gb-bg',gc);goalBanner.style.setProperty('--gb-fg',gf);goalBanner.innerHTML=`<div class="goal-badge">🥅</div><div><div class="goal-word">PRÁZDNÁ BRÁNA</div><div class="goal-scorer">${team} odvolává brankáře</div><div class="goal-assist">Soupeř hraje bez brankáře · šest hráčů v poli</div></div><div class="goal-time">ODVOLÁN BRANKÁŘ</div>`;}
   else{goalBanner.hidden=true;goalBanner.classList.remove('show');goalBanner.innerHTML='';}
  }
@@ -5599,7 +5625,7 @@ function prepareLiveShootout(s){
  while(home===away&&rounds.length<25){round++;const h=take('home','away'),a=take('away','home');if(h.goal)home++;if(a.goal)away++;rounds.push({round,home:h,away:a,suddenDeath:true});}
  if(home===away){home++;rounds.push({round:rounds.length+1,home:{goal:true,player:'Rozhodující nájezd'},away:{goal:false,player:'—'},suddenDeath:true});}
  s.rep.shootout={home,away,rounds};s.rep.decidingGoalSide=home>away?'home':'away';s.rep.decidedBy='shootout';s.shootoutStartSeconds=s.gameSeconds;
- s.shootoutAttempts=rounds.flatMap(r=>[{round:r.round,side:'home',player:r.home?.player||'—',goal:!!r.home?.goal,suddenDeath:!!r.suddenDeath},{round:r.round,side:'away',player:r.away?.player||'—',goal:!!r.away?.goal,suddenDeath:!!r.suddenDeath}]).map((a,i)=>({...a,timeSeconds:s.shootoutStartSeconds+(i+1)*12}));
+ s.shootoutAttempts=rounds.flatMap(r=>[{round:r.round,side:'home',player:r.home?.player||'—',goal:!!r.home?.goal,suddenDeath:!!r.suddenDeath},{round:r.round,side:'away',player:r.away?.player||'—',goal:!!r.away?.goal,suddenDeath:!!r.suddenDeath}]).map((a,i)=>({...a,timeSeconds:s.shootoutStartSeconds+(i+1)*12,announced:false}));
  s.maxGameSeconds=s.shootoutStartSeconds+Math.max(24,s.shootoutAttempts.length*12);return true;
 }
 function finishLiveMatch(s){
@@ -5614,7 +5640,7 @@ function skipLiveMatch(){
  const s=liveMatchState;if(!s||s.scoreCommitted)return;
  if(liveMatchTimer){clearInterval(liveMatchTimer);liveMatchTimer=null;}
  if(s.goalPauseTimer){clearTimeout(s.goalPauseTimer);s.goalPauseTimer=null;}
- s.started=true;s.running=false;s.fastForwarding=true;s.goalPauseActive=false;s.pendingGoal=null;s.pendingEmptyNet=null;s.pendingEmptyNetUntil=0;if(s.emptyNetNoticeTimer){clearTimeout(s.emptyNetNoticeTimer);s.emptyNetNoticeTimer=null;}s.pendingOvertime=false;s.resumeAfterGoal=false;s.tacticsOpen=false;
+ s.started=true;s.running=false;s.fastForwarding=true;s.goalPauseActive=false;s.pendingGoal=null;s.pendingShootoutAttempt=null;s.pendingEmptyNet=null;s.pendingEmptyNetUntil=0;if(s.emptyNetNoticeTimer){clearTimeout(s.emptyNetNoticeTimer);s.emptyNetNoticeTimer=null;}s.pendingOvertime=false;s.resumeAfterGoal=false;s.tacticsOpen=false;
  if(s.liveSimulation){const limit=s.maxGameSeconds;while(Number(s.aiNextReviewAt)<limit){const review=Number(s.aiNextReviewAt);accrueLivePossession(s,review);s.gameSeconds=review;maybeAdjustLiveAI(s);} }
  s.fastForwarding=false;s.gameSeconds=s.maxGameSeconds;s.gameSeconds=effectiveLiveEnd(s);
  if(prepareLiveShootout(s))s.gameSeconds=s.maxGameSeconds;
@@ -5635,11 +5661,19 @@ function startLiveMatch(){
   if(s.gameSeconds<3600)target=Math.min(target,3600);
   const reviewAt=Number(s.aiNextReviewAt)||Infinity;
   const nextGoal=s.shots.filter(x=>x.goal&&!x.announced&&x.timeSeconds>s.gameSeconds&&x.timeSeconds<=target).sort((a,b)=>a.timeSeconds-b.timeSeconds)[0];
-  if(nextGoal&&(!Number.isFinite(reviewAt)||nextGoal.timeSeconds<=reviewAt)){
+  const nextShootoutAttempt=(s.shootoutAttempts||[]).find(a=>!a.announced&&a.timeSeconds>s.gameSeconds&&a.timeSeconds<=target);
+  if(nextGoal&&(!nextShootoutAttempt||nextGoal.timeSeconds<=nextShootoutAttempt.timeSeconds)&&(!Number.isFinite(reviewAt)||nextGoal.timeSeconds<=reviewAt)){
    accrueLivePossession(s,nextGoal.timeSeconds);nextGoal.announced=true;s.gameSeconds=nextGoal.timeSeconds;s.pendingGoal=nextGoal;s.goalPauseActive=true;s.resumeAfterGoal=true;
+   if(nextGoal.goal&&nextGoal.powerPlay){const serving=s.penalties.filter(p=>p.side!==nextGoal.side&&nextGoal.timeSeconds>=p.start&&nextGoal.timeSeconds<p.end);serving.forEach(p=>{p.end=nextGoal.timeSeconds;});if(s.liveSimulation)liveRebuildFuture(s);}
    maybeAdjustLiveAI(s,true);
    if(liveMatchTimer){clearInterval(liveMatchTimer);liveMatchTimer=null;}s.running=false;drawLiveMatch();
    s.goalPauseTimer=setTimeout(()=>{if(liveMatchState!==s)return;s.goalPauseActive=false;s.pendingGoal=null;s.goalPauseTimer=null;if(effectiveLiveEnd(s)<=s.gameSeconds){finishLiveMatch(s);}else startLiveMatch();},2500);
+   return;
+  }
+  if(nextShootoutAttempt&&(!nextGoal||nextShootoutAttempt.timeSeconds<nextGoal.timeSeconds)&&(!Number.isFinite(reviewAt)||nextShootoutAttempt.timeSeconds<=reviewAt)){
+   accrueLivePossession(s,Math.min(nextShootoutAttempt.timeSeconds,Number(s.shootoutStartSeconds)||nextShootoutAttempt.timeSeconds));s.gameSeconds=nextShootoutAttempt.timeSeconds;nextShootoutAttempt.announced=true;s.pendingShootoutAttempt=nextShootoutAttempt;s.goalPauseActive=true;
+   if(liveMatchTimer){clearInterval(liveMatchTimer);liveMatchTimer=null;}s.running=false;drawLiveMatch();
+   s.goalPauseTimer=setTimeout(()=>{if(liveMatchState!==s)return;s.goalPauseActive=false;s.pendingShootoutAttempt=null;s.goalPauseTimer=null;if(s.gameSeconds>=effectiveLiveEnd(s))finishLiveMatch(s);else startLiveMatch();},1200);
    return;
   }
   if(Number.isFinite(reviewAt)&&reviewAt<=target){
@@ -5657,12 +5691,12 @@ function startLiveMatch(){
   drawLiveMatch();
  },1000);
 }
-function toggleLiveMatch(){const s=liveMatchState;if(!s)return;if(s.goalPauseActive){if(s.goalPauseTimer){clearTimeout(s.goalPauseTimer);s.goalPauseTimer=null;}s.goalPauseActive=false;s.pendingGoal=null;s.pendingOvertime=false;s.resumeAfterGoal=false;s.running=false;drawLiveMatch();notify('Zápas pozastaven.');return;}if(s.running)stopLiveMatch();else startLiveMatch();}
+function toggleLiveMatch(){const s=liveMatchState;if(!s)return;if(s.goalPauseActive){if(s.goalPauseTimer){clearTimeout(s.goalPauseTimer);s.goalPauseTimer=null;}s.goalPauseActive=false;s.pendingGoal=null;s.pendingShootoutAttempt=null;s.pendingOvertime=false;s.resumeAfterGoal=false;s.running=false;drawLiveMatch();notify('Zápas pozastaven.');return;}if(s.running)stopLiveMatch();else startLiveMatch();}
 function resetLiveMatch(){
  stopLiveMatch();if(!liveMatchState||liveMatchState.scoreCommitted)return;
  const s=liveMatchState;if(s.goalPauseTimer){clearTimeout(s.goalPauseTimer);s.goalPauseTimer=null;}
- s.gameSeconds=0;s.minute=0;s.started=false;s.fullTimelineOpen=false;s.otAnnounced=false;s.pendingOvertime=false;s.tacticsOpen=false;s.goaliePulled=false;s.goaliesPulled={home:false,away:false};s.goaliePullSegments={home:[],away:[]};s.pendingEmptyNet=null;s.pendingEmptyNetUntil=0;if(s.emptyNetNoticeTimer){clearTimeout(s.emptyNetNoticeTimer);s.emptyNetNoticeTimer=null;}s.pullShots=[];s.pendingGoal=null;s.goalPauseActive=false;
- if(s.liveSimulation){const aiSide=s.userSide==='home'?'away':'home';s.sideTactics[aiSide]={...(s.liveBaseTactics?.[aiSide]||DEFAULT_TACTICS)};s.sideTactics[s.userSide]={...DEFAULT_TACTICS,...(state.tactics||{})};s.liveBaseTactics[s.userSide]={...s.sideTactics[s.userSide]};s.liveBaseProfiles[s.userSide]=buildTacticProfile(s.liveBaseTactics[s.userSide]);s.tacticSegments={home:[{start:0,tactics:{...s.sideTactics.home},profile:buildTacticProfile(s.sideTactics.home)}],away:[{start:0,tactics:{...s.sideTactics.away},profile:buildTacticProfile(s.sideTactics.away)}]};s.rep.homeTactics=liveTacticSummary(s.sideTactics.home);s.rep.awayTactics=liveTacticSummary(s.sideTactics.away);s.possessionSeconds={home:0,away:0};s.liveToiCache={home:{},away:{}};s.lastPossessionSecond=0;s.aiNextReviewAt=300;s.rep.events=(s.rep.events||[]).filter(e=>e.kind!=='tactic'||!e.generated);s.rep.shootout=s.originalShootout?JSON.parse(JSON.stringify(s.originalShootout)):null;s.rep.decidingGoalSide=s.originalDecidingGoalSide;s.shootoutStartSeconds=s.originalShootout?3600+Math.max(300,Number(s.rep.otSeconds)||300):3600;s.maxGameSeconds=s.originalMaxGameSeconds||s.maxGameSeconds;s.shootoutAttempts=(s.originalShootout?.rounds||[]).flatMap(r=>[{round:r.round,side:'home',player:r.home?.player||'—',goal:!!r.home?.goal,suddenDeath:!!r.suddenDeath},{round:r.round,side:'away',player:r.away?.player||'—',goal:!!r.away?.goal,suddenDeath:!!r.suddenDeath}]).map((a,i)=>({...a,timeSeconds:s.shootoutStartSeconds+(i+1)*12}));s.shots=[];s.penalties=[];liveRebuildFuture(s);}
+ s.gameSeconds=0;s.minute=0;s.started=false;s.fullTimelineOpen=false;s.otAnnounced=false;s.pendingOvertime=false;s.pendingShootoutAttempt=null;s.tacticsOpen=false;s.goaliePulled=false;s.goaliesPulled={home:false,away:false};s.goaliePullSegments={home:[],away:[]};s.pendingEmptyNet=null;s.pendingEmptyNetUntil=0;if(s.emptyNetNoticeTimer){clearTimeout(s.emptyNetNoticeTimer);s.emptyNetNoticeTimer=null;}s.pullShots=[];s.pendingGoal=null;s.goalPauseActive=false;
+ if(s.liveSimulation){const aiSide=s.userSide==='home'?'away':'home';s.sideTactics[aiSide]={...(s.liveBaseTactics?.[aiSide]||DEFAULT_TACTICS)};s.sideTactics[s.userSide]={...DEFAULT_TACTICS,...(state.tactics||{})};s.liveBaseTactics[s.userSide]={...s.sideTactics[s.userSide]};s.liveBaseProfiles[s.userSide]=buildTacticProfile(s.liveBaseTactics[s.userSide]);s.tacticSegments={home:[{start:0,tactics:{...s.sideTactics.home},profile:buildTacticProfile(s.sideTactics.home)}],away:[{start:0,tactics:{...s.sideTactics.away},profile:buildTacticProfile(s.sideTactics.away)}]};s.rep.homeTactics=liveTacticSummary(s.sideTactics.home);s.rep.awayTactics=liveTacticSummary(s.sideTactics.away);s.possessionSeconds={home:0,away:0};s.liveToiCache={home:{},away:{}};s.lastPossessionSecond=0;s.aiNextReviewAt=300;s.rep.events=(s.rep.events||[]).filter(e=>e.kind!=='tactic'||!e.generated);s.rep.shootout=s.originalShootout?JSON.parse(JSON.stringify(s.originalShootout)):null;s.rep.decidingGoalSide=s.originalDecidingGoalSide;s.shootoutStartSeconds=s.originalShootout?3600+Math.max(300,Number(s.rep.otSeconds)||300):3600;s.maxGameSeconds=s.originalMaxGameSeconds||s.maxGameSeconds;s.shootoutAttempts=(s.originalShootout?.rounds||[]).flatMap(r=>[{round:r.round,side:'home',player:r.home?.player||'—',goal:!!r.home?.goal,suddenDeath:!!r.suddenDeath},{round:r.round,side:'away',player:r.away?.player||'—',goal:!!r.away?.goal,suddenDeath:!!r.suddenDeath}]).map((a,i)=>({...a,timeSeconds:s.shootoutStartSeconds+(i+1)*12,announced:false}));s.shots=[];s.penalties=[];liveRebuildFuture(s);}
  else{s.shots=s.shots.filter(x=>!x.extraGoaliePull);s.shots.forEach(x=>{x.goal=!!x.normalGoal;x.announced=false;x.xg=x.baseXg;x.r=liveShotRadius(x.xg,x.shootingSkill,x.x,x.y,x.side);});}
  applyLiveTacticsToFutureShots();const result=document.getElementById('match-result-details');if(result)result.hidden=true;drawLiveMatch();
 }
