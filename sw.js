@@ -1,4 +1,4 @@
-const CACHE_NAME = 'flm27-v0951-cloud-sync-v1';
+const CACHE_NAME = 'flm27-v0951-cloud-auth-gate-v2';
 const CORE_ASSETS = ['./','./index.html'];
 self.addEventListener('install', event => {
   event.waitUntil(

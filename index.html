@@ -1043,7 +1043,11 @@ let state;
 let careerFileHandle=null,careerSaveTimer=0,careerSnapshotTimer=0;
 let careerShutdownPromptEnabled=false,lastMonthlySaveMonth='',lastMonthlySaveNoticeMonth='';
 let cloudSyncTimer=0,cloudSyncInFlight=false,cloudSyncQueued=false,cloudSyncPauseUntil=0,cloudStatusMessage='';
-const CLOUD_CONFIG_KEY='flm27_cloud_config_v1',CLOUD_SESSION_KEY='flm27_cloud_session_v1';
+let cloudAccessEnabledThisLaunch=false,startupAuthGateActive=false;
+const CLOUD_SESSION_KEY='flm27_cloud_session_v1';
+// Public Supabase project settings are bundled so players do not need to configure them in-game.
+// Publishable keys are intentionally public; database access is protected by Supabase RLS policies.
+const EMBEDDED_CLOUD_CONFIG=Object.freeze({url:'https://nbgllywsthqaehblvolq.supabase.co',key:'sb_publishable_PaWIh6RkJXx6a8BJGp5m5w_PDvYC95N'});
 let lineSwapSelectedId=null;
 let specialSel=null;
 let pendingTrade=null;
@@ -1258,7 +1262,7 @@ function scheduleCareerSnapshotSave(delay=250){
  careerSnapshotTimer=setTimeout(()=>{careerSnapshotTimer=0;writeCareerSnapshotNow(false);},delay);
 }
 function readCloudConfig(){
- try{return JSON.parse(localStorage.getItem(CLOUD_CONFIG_KEY)||'null')||null;}catch(_){return null;}
+ return EMBEDDED_CLOUD_CONFIG;
 }
 function readCloudSession(){
  try{return JSON.parse(localStorage.getItem(CLOUD_SESSION_KEY)||'null')||null;}catch(_){return null;}
@@ -1282,8 +1286,8 @@ function cloudProject(){
 }
 function cloudStatusDefault(){
  const cfg=readCloudConfig(),session=readCloudSession();
- if(session?.user?.email)return `Přihlášen: ${session.user.email}`;
- if(cfg?.url&&cfg?.key)return 'Projekt je nastavený · nejsi přihlášený';
+ if(session?.user?.email)return cloudAccessEnabledThisLaunch?`Přihlášen: ${session.user.email}`:`Zapamatovaný účet: ${session.user.email} · tento start jako host`;
+ if(cfg?.url&&cfg?.key)return 'Cloud je připravený · nejsi přihlášený';
  return 'Cloud není nastavený';
 }
 function updateCloudStatus(message){
@@ -1302,6 +1306,7 @@ async function cloudFetchAuth(path,body,accessToken=null){
  return data||{};
 }
 async function cloudEnsureSession(){
+ if(!cloudAccessEnabledThisLaunch)return null;
  const session=readCloudSession();
  if(!session?.access_token||!session?.refresh_token)return null;
  if(Number(session.expires_at||0)>Date.now()+60000)return session;
@@ -1324,50 +1329,82 @@ async function cloudRestFetch(path,options={}){
  if(!response.ok)throw new Error(cloudErrorMessage(data,response.status));
  return data;
 }
-function cloudReadSettingsFromForm(){
- const urlValue=String(document.getElementById('cloud-project-url')?.value||'').trim().replace(/\/+$/,'');
- const keyValue=String(document.getElementById('cloud-publishable-key')?.value||'').trim();
- if(!urlValue||!keyValue){notify('Vyplň URL Supabase projektu a Publishable key.');return false;}
- if(!keyValue.startsWith('sb_publishable_')&&!keyValue.startsWith('eyJ')){notify('Použij veřejný Publishable key (sb_publishable_…). Secret key do webové hry nepatří.');return false;}
- if(keyValue.startsWith('sb_secret_')||keyValue.startsWith('service_role')){notify('Tajný Service Role klíč nelze do webové hry uložit.');return false;}
- if(keyValue.startsWith('eyJ')){try{const part=keyValue.split('.')[1]||'',decoded=JSON.parse(atob(part.replace(/-/g,'+').replace(/_/g,'/')));if(decoded.role==='service_role'){notify('Tajný Service Role klíč nelze do webové hry uložit.');return false;}}catch(_){}}
- let parsed;
- try{parsed=new URL(urlValue);}catch(_){notify('URL projektu není platná.');return false;}
- if(parsed.protocol!=='https:'&&!(parsed.protocol==='http:'&&['localhost','127.0.0.1'].includes(parsed.hostname))){notify('Cloud musí používat zabezpečené HTTPS připojení.');return false;}
- if(parsed.pathname!=='/'||parsed.search||parsed.hash){notify('Vlož pouze základní URL projektu, bez dalších cest.');return false;}
- try{localStorage.setItem(CLOUD_CONFIG_KEY,JSON.stringify({url:urlValue,key:keyValue}));}
- catch(err){notify('Nastavení cloudu se nepodařilo uložit v tomto prohlížeči.');return false;}
- cloudStatusMessage='Nastavení cloudu uloženo.';updateCloudStatus();return true;
+function cloudAuthInput(suffix){
+ const id=startupAuthGateActive?`startup-cloud-${suffix}`:`cloud-${suffix}`;
+ return document.getElementById(id)||null;
+}
+function dismissStartupAuthGate(){
+ startupAuthGateActive=false;
+ document.getElementById('modal-backdrop')?.classList.remove('show','match-fullscreen');
+ document.body.classList.remove('match-screen-open');
+ if(state?.awaitingJobChoice)showManagerOffers();
+ else if(state?.pendingYouthGraduates?.length)showYouthGraduationPrompt();
+ else if(state?.youthTryout?.status==='ready'&&state.youthTryout.promptPending)showYouthTryoutResults();
+}
+function finishStartupAuthGate(){
+ if(!startupAuthGateActive)return;
+ dismissStartupAuthGate();
+ updateCloudStatus();
+}
+function cloudContinueAsGuest(){
+ cloudAccessEnabledThisLaunch=false;
+ dismissStartupAuthGate();
+ updateCloudStatus('Pokračuješ jako host · cloud synchronizace je pro toto spuštění vypnutá.');
+}
+async function cloudContinueRemembered(){
+ if(!readCloudSession()?.refresh_token){notify('Na tomto zařízení není zapamatovaný účet. Přihlas se e-mailem a heslem.');return;}
+ try{
+  cloudAccessEnabledThisLaunch=true;
+  const session=await cloudEnsureSession();
+  if(!session?.user?.id)throw new Error('Zapamatované přihlášení už není platné. Přihlas se prosím znovu.');
+  finishStartupAuthGate();
+  notify('Přihlášení obnoveno. Kontroluji uloženou kariéru…');
+  await reconcileCloudCareer(true);
+ }catch(err){
+  cloudAccessEnabledThisLaunch=false;
+  console.error('FLM remembered sign-in failed:',err);
+  notify('Zapamatovaný účet se nepodařilo přihlásit: '+err.message);
+  updateCloudStatus('Přihlaš se znovu nebo pokračuj jako host.');
+ }
 }
 async function cloudSignUp(){
  try{
-  if(!cloudReadSettingsFromForm())return;
-  const email=String(document.getElementById('cloud-email')?.value||'').trim(),password=String(document.getElementById('cloud-password')?.value||'');
+  const email=String(cloudAuthInput('email')?.value||'').trim(),password=String(cloudAuthInput('password')?.value||'');
   if(!email||!password){notify('Zadej e-mail a heslo.');return;}
   if(password.length<8){notify('Heslo musí mít alespoň 8 znaků.');return;}
   const result=await cloudFetchAuth('signup',{email,password});
-  if(result.access_token){writeCloudSession(result);notify('Účet vytvořen a přihlášen. Probíhá synchronizace kariéry.');await reconcileCloudCareer(true);}
-  else notify('Účet vytvořen. Potvrď e-mail a potom se přihlas.');
+  if(result.access_token){
+   writeCloudSession(result);cloudAccessEnabledThisLaunch=true;
+   const passwordInput=cloudAuthInput('password');if(passwordInput)passwordInput.value='';
+   finishStartupAuthGate();notify('Účet vytvořen a přihlášen. Probíhá synchronizace kariéry.');await reconcileCloudCareer(true);
+  }else notify('Účet vytvořen. Potvrď e-mail a potom se přihlas.');
  }catch(err){console.error('FLM cloud sign-up failed:',err);notify('Registrace se nepodařila: '+err.message);updateCloudStatus('Registrace se nepodařila.');}
 }
 async function cloudSignIn(){
  try{
-  if(!cloudReadSettingsFromForm())return;
-  const email=String(document.getElementById('cloud-email')?.value||'').trim(),password=String(document.getElementById('cloud-password')?.value||'');
+  const email=String(cloudAuthInput('email')?.value||'').trim(),password=String(cloudAuthInput('password')?.value||'');
   if(!email||!password){notify('Zadej e-mail a heslo.');return;}
   const result=await cloudFetchAuth('token?grant_type=password',{email,password});
-  writeCloudSession(result);
-  const passwordInput=document.getElementById('cloud-password');if(passwordInput)passwordInput.value='';
+  writeCloudSession(result);cloudAccessEnabledThisLaunch=true;
+  const passwordInput=cloudAuthInput('password');if(passwordInput)passwordInput.value='';
+  finishStartupAuthGate();
   notify('Přihlášení proběhlo. Kontroluji uloženou kariéru…');
   await reconcileCloudCareer(true);
  }catch(err){console.error('FLM cloud sign-in failed:',err);notify('Přihlášení se nepodařilo: '+err.message);updateCloudStatus('Přihlášení se nepodařilo.');}
+}
+function showStartupAuthGate(){
+ const en=state?.language==='en',saved=readCloudSession(),email=String(saved?.user?.email||'');
+ const safe=v=>String(v||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+ const remembered=email?`<div class="line-card" style="margin-bottom:13px"><div class="card-kicker">${en?'REMEMBERED ACCOUNT':'ZAPAMATOVANÝ ÚČET'}</div><b style="display:block;margin:6px 0 10px;font-size:12px">${safe(email)}</b><button class="btn primary" style="width:100%" data-action="cloud-continue-remembered">${en?'Continue as this account':'Pokračovat jako '+safe(email)}</button></div>`:'';
+ startupAuthGateActive=true;
+ openModal(en?'WELCOME BACK · SIGN IN':'VÍTEJ ZPĚT · PŘIHLÁŠENÍ',`<div style="max-width:440px;margin:0 auto"><p class="muted" style="font-size:11px;line-height:1.6;margin:0 0 14px">${en?'Sign in to sync your career across devices. You can also play as a guest; your local save will remain on this device.':'Přihlas se a synchronizuj kariéru mezi zařízeními. Můžeš také pokračovat jako host; místní uložená kariéra zůstane v tomto zařízení.'}</p>${remembered}<div class="grid" style="gap:9px"><div class="field"><label for="startup-cloud-email">E-mail</label><input id="startup-cloud-email" type="email" autocomplete="username" placeholder="tvuj@email.cz" value="${safe(email)}"></div><div class="field"><label for="startup-cloud-password">${en?'Password':'Heslo'}</label><input id="startup-cloud-password" type="password" autocomplete="current-password" placeholder="${en?'Your password':'Tvoje heslo'}"></div><div class="form-row"><button class="btn primary" data-action="cloud-sign-in">${en?'Sign in':'Přihlásit se'}</button><button class="btn" data-action="cloud-sign-up">${en?'Create account':'Vytvořit účet'}</button></div><div style="border-top:1px solid #ffffff18;margin-top:5px;padding-top:13px"><button class="btn" style="width:100%" data-action="cloud-guest">${en?'Continue as guest':'Pokračovat jako host'}</button><p class="muted" style="font-size:9px;line-height:1.5;margin:9px 0 0">${en?'Guest mode does not use cloud sync during this launch.':'Režim hosta během tohoto spuštění nepoužívá cloudovou synchronizaci.'}</p></div></div></div>`);
 }
 async function cloudSignOut(){
  try{
   const session=await cloudEnsureSession();
   if(session)await cloudFetchAuth('logout',{},session.access_token);
  }catch(err){console.warn('FLM cloud sign-out request failed:',err);}
- clearCloudSession();clearTimeout(cloudSyncTimer);cloudSyncTimer=0;
+ cloudAccessEnabledThisLaunch=false;clearCloudSession();clearTimeout(cloudSyncTimer);cloudSyncTimer=0;
  notify('Z cloudového účtu ses odhlásil. Místní kariéra zůstává zachována.');
 }
 async function cloudGetCareer(){
@@ -1429,6 +1466,7 @@ async function applyCloudCareer(data,showNotice=true){
  }catch(err){console.error('FLM cloud career import failed:',err);notify('Cloudovou kariéru se nepodařilo načíst: '+err.message);return false;}
 }
 async function cloudUploadCareer(force=false,silent=false){
+ if(!cloudAccessEnabledThisLaunch){if(!silent)notify('Nejdřív se přihlas ke cloudovému účtu.');return false;}
  if(!state?.setupComplete){if(!silent)notify('Nejdřív založ nebo načti kariéru.');return false;}
  if(cloudSyncInFlight){cloudSyncQueued=true;return false;}
  cloudSyncInFlight=true;
@@ -1461,7 +1499,7 @@ async function cloudUploadCareer(force=false,silent=false){
  }finally{cloudSyncInFlight=false;if(cloudSyncQueued){cloudSyncQueued=false;scheduleCloudCareerSave(450);}}
 }
 function scheduleCloudCareerSave(delay=1500){
- if(!state?.setupComplete||!readCloudSession()||Date.now()<cloudSyncPauseUntil)return;
+ if(!cloudAccessEnabledThisLaunch||!state?.setupComplete||!readCloudSession()||Date.now()<cloudSyncPauseUntil)return;
  clearTimeout(cloudSyncTimer);
  cloudSyncTimer=setTimeout(()=>{cloudSyncTimer=0;cloudUploadCareer(false,true);},delay);
 }
@@ -1473,7 +1511,7 @@ async function cloudDownloadCareer(){
  }catch(err){console.error('FLM cloud download failed:',err);notify('Kariéru z cloudu se nepodařilo načíst: '+err.message);}
 }
 async function cloudCheckForUpdates(silent=true){
- if(!readCloudSession()||!state?.setupComplete||cloudSyncInFlight)return;
+ if(!cloudAccessEnabledThisLaunch||!readCloudSession()||!state?.setupComplete||cloudSyncInFlight)return;
  try{
   const row=await cloudGetCareer();if(!row)return;
   const remoteStamp=Date.parse(row.updated_at)||0,localStamp=await getLocalCareerTimestamp(),baseline=readCloudBaseline();
@@ -1517,15 +1555,13 @@ async function restoreCloudCareerOnStartup(){
  catch(err){console.warn('FLM cloud startup restore skipped:',err);updateCloudStatus('Cloud není dostupný · místní záloha zůstává zachovaná.');return false;}
 }
 async function handleCloudAction(action){
- if(action==='cloud-save-config'){
-  if(cloudReadSettingsFromForm())notify('Nastavení cloudu uloženo. Teď se můžeš přihlásit.');
-  return;
- }
+ if(action==='cloud-guest')return cloudContinueAsGuest();
+ if(action==='cloud-continue-remembered')return cloudContinueRemembered();
  if(action==='cloud-sign-up')return cloudSignUp();
  if(action==='cloud-sign-in')return cloudSignIn();
  if(action==='cloud-sign-out')return cloudSignOut();
  if(action==='cloud-upload')return cloudUploadCareer(true,false);
- if(action==='cloud-download')return cloudDownloadCareer();
+ if(action==='cloud-download'){if(!cloudAccessEnabledThisLaunch){notify('Nejdřív se přihlas ke cloudovému účtu.');return;}return cloudDownloadCareer();}
 }
 function careerMonthKey(){return /^\d{4}-\d{2}/.test(String(state?.currentDate||''))?String(state.currentDate).slice(0,7):'';}
 function supportedCareerFile(data){
@@ -2656,11 +2692,12 @@ const uiLanguageObserver=new MutationObserver(records=>{for(const record of reco
 if(document.body)uiLanguageObserver.observe(document.body,{subtree:true,childList:true,characterData:true});
 
 function renderCloudSettingsCard(en){
- const cfg=readCloudConfig()||{},session=readCloudSession()||{};
- const email=String(session.user?.email||'');
+ const session=readCloudSession()||{},email=String(session.user?.email||''),active=!!cloudAccessEnabledThisLaunch;
  const status=cloudStatusMessage||cloudStatusDefault();
  const safe=v=>String(v||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
- return `<section class="card section-gap"><div class="card-head"><div><div class="card-kicker">${en?'CLOUD SAVE':'CLOUD ULOŽENÍ'}</div><div class="card-title">${en?'Sync career across devices':'Stejná kariéra na PC i mobilu'}</div></div><span class="tag info" id="cloud-sync-status">${safe(status)}</span></div><div class="card-body"><p class="muted" style="font-size:10px;line-height:1.6;margin-top:0">${en?'Connect this game to your Supabase project, then sign in with the same account on every device. Changes are uploaded automatically; a newer cloud save is downloaded when the game opens or becomes active. Local browser backups remain enabled.':'Připoj hru ke svému Supabase projektu a na každém zařízení se přihlas stejným účtem. Změny se průběžně nahrávají; novější kariéra z cloudu se stáhne při spuštění hry nebo návratu do otevřené záložky. Místní zálohování zůstává zapnuté.'}</p><div class="grid" style="gap:9px"><div class="field"><label for="cloud-project-url">${en?'Supabase project URL':'URL Supabase projektu'}</label><input id="cloud-project-url" type="url" autocomplete="url" placeholder="https://xxxx.supabase.co" value="${safe(cfg.url)}"></div><div class="field"><label for="cloud-publishable-key">${en?'Publishable key (public key)':'Publishable key (veřejný klíč)'}</label><input id="cloud-publishable-key" type="text" autocomplete="off" placeholder="sb_publishable_…" value="${safe(cfg.key)}"></div><div class="form-row"><button class="btn" data-action="cloud-save-config">${en?'Save connection':'Uložit připojení'}</button></div><div class="form-row"><div class="field" style="flex:1;min-width:190px"><label for="cloud-email">E-mail</label><input id="cloud-email" type="email" autocomplete="username" placeholder="tvuj@email.cz" value="${safe(email)}"></div><div class="field" style="flex:1;min-width:190px"><label for="cloud-password">${en?'Password':'Heslo'}</label><input id="cloud-password" type="password" autocomplete="current-password" placeholder="${en?'At least 8 characters':'Alespoň 8 znaků'}"></div></div><div class="form-row"><button class="btn primary" data-action="cloud-sign-up">${en?'Create account':'Vytvořit účet'}</button><button class="btn" data-action="cloud-sign-in">${en?'Sign in':'Přihlásit se'}</button><button class="btn" data-action="cloud-sign-out">${en?'Sign out':'Odhlásit se'}</button></div><div class="form-row"><button class="btn primary" data-action="cloud-upload">${en?'Upload current career':'Nahrát aktuální kariéru'}</button><button class="btn" data-action="cloud-download">${en?'Download cloud career':'Načíst kariéru z cloudu'}</button></div><p class="muted" style="font-size:9px;line-height:1.55;margin-bottom:0">${en?'Use only the public Publishable key, never a secret/service-role key. Create the table and security rules using the included supabase-setup.sql file. Use the same project URL, key, email and password on your PC and phone. Avoid playing on both devices at the exact same time.':'Do hry patří pouze veřejný Publishable key, nikdy tajný/Service Role klíč. Tabulku a zabezpečení nastav podle přiloženého souboru supabase-setup.sql. Na PC i mobilu použij stejnou URL, klíč, e-mail a heslo. Nehraj současně na obou zařízeních.'}</p></div></div></section>`;
+ const account=email?`<div class="line-card"><div class="card-kicker">${en?'SAVED ACCOUNT':'ÚČET NA TOMTO ZAŘÍZENÍ'}</div><b style="display:block;margin:6px 0;font-size:11px">${safe(email)}</b><span class="tag ${active?'good':'info'}">${active?(en?'Signed in for this launch':'Přihlášen pro toto spuštění'):(en?'Remembered · not active this launch':'Zapamatovaný · host pro toto spuštění')}</span></div>`:'';
+ const controls=active?`<div class="form-row"><button class="btn" data-action="cloud-sign-out">${en?'Sign out':'Odhlásit se'}</button></div>`:(email?`<div class="form-row"><button class="btn primary" data-action="cloud-continue-remembered">${en?'Use remembered account':'Použít zapamatovaný účet'}</button></div>`:'');
+ return `<section class="card section-gap"><div class="card-head"><div><div class="card-kicker">${en?'CLOUD SAVE':'CLOUD ULOŽENÍ'}</div><div class="card-title">${en?'Sync career across devices':'Stejná kariéra na PC i mobilu'}</div></div><span class="tag info" id="cloud-sync-status">${safe(status)}</span></div><div class="card-body"><p class="muted" style="font-size:10px;line-height:1.6;margin-top:0">${en?'The game is already connected. Sign in with the same account on each device to sync your career. Guest mode keeps the game local for the current launch.':'Hra je už připojená. Pro synchronizaci kariéry se na každém zařízení přihlas stejným účtem. Při pokračování jako host zůstane hra během tohoto spuštění pouze místní.'}</p>${account}<div class="grid" style="gap:9px;margin-top:10px"><div class="field"><label for="cloud-email">E-mail</label><input id="cloud-email" type="email" autocomplete="username" placeholder="tvuj@email.cz" value="${safe(email)}"></div><div class="field"><label for="cloud-password">${en?'Password':'Heslo'}</label><input id="cloud-password" type="password" autocomplete="current-password" placeholder="${en?'At least 8 characters':'Alespoň 8 znaků'}"></div><div class="form-row"><button class="btn primary" data-action="cloud-sign-in">${en?'Sign in':'Přihlásit se'}</button><button class="btn" data-action="cloud-sign-up">${en?'Create account':'Vytvořit účet'}</button></div>${controls}<div class="form-row"><button class="btn" data-action="cloud-upload" ${active?'':'disabled'}>${en?'Upload current career':'Nahrát aktuální kariéru'}</button><button class="btn" data-action="cloud-download" ${active?'':'disabled'}>${en?'Download cloud career':'Načíst kariéru z cloudu'}</button></div></div><p class="muted" style="font-size:9px;line-height:1.55;margin-bottom:0">${en?'The connection is preconfigured. The bundled Publishable key is public by design; Supabase Row Level Security protects each player’s career. Never put a Secret or service_role key in the game.':'Připojení je přednastavené. Použitý Publishable klíč je záměrně veřejný; přístup ke kariérám chrání pravidla Row Level Security v Supabase. Tajný klíč ani service_role klíč do hry nikdy nepatří.'}</p></div></section>`;
 }
 function renderSettings(){
  const en=state.language==='en',language=en?'en':'cs',difficulty=gameDifficulty();
@@ -2703,7 +2740,7 @@ function bindStats(){
 }
 function bindRoster(){const filter=$('#roster-filter'),sort=$('#roster-sort');const refresh=()=>{let arr=state.players.filter(p=>filter.value==='all'||p.pos===filter.value);const s=sort.value;arr.sort((a,b)=>s==='age'?a.age-b.age:s==='pot'?b.pot-a.pot:s==='points'?b.stats.p-a.stats.p:ratingsVisible()?b.ovr-a.ovr:playerStatIndex(b)-playerStatIndex(a));$('#roster-table').innerHTML=statsTable(arr);};filter.onchange=refresh;sort.onchange=refresh;}
 function openModal(title,body){const next=$('#match-report-continue'),exit=$('#live-match-exit-prestart'),titleEl=$('#modal-title');if(next){next.hidden=true;next.disabled=true;next.onclick=null;}if(exit)exit.hidden=true;if(titleEl){titleEl.classList.remove('public-team-modal-title');titleEl.textContent=title;}$('#modal-body').innerHTML=body;$('#modal-backdrop').classList.add('show');}
-function closeModal(fromMatchContinue=false){if(liveMatchState?.started&&(!liveMatchState?.scoreCommitted||!fromMatchContinue)){notify(liveMatchState.scoreCommitted?'Po skončení zápasu použij tlačítko Pokračovat.':'Rozehraný zápas nelze opustit. Dokonči ho a potom pokračuj.');return;}if(typeof stopLiveMatch==='function')stopLiveMatch();$('#modal-backdrop').classList.remove('show','match-fullscreen');document.body.classList.remove('match-screen-open');if(state?.awaitingJobChoice)return;if(state?.pendingYouthGraduates?.length){showYouthGraduationPrompt();return;}if(state?.youthTryout?.status==='ready'&&state.youthTryout.promptPending){showYouthTryoutResults();}}
+function closeModal(fromMatchContinue=false){if(startupAuthGateActive){notify('Nejdřív se přihlas, nebo zvol pokračování jako host.');return;}if(liveMatchState?.started&&(!liveMatchState?.scoreCommitted||!fromMatchContinue)){notify(liveMatchState.scoreCommitted?'Po skončení zápasu použij tlačítko Pokračovat.':'Rozehraný zápas nelze opustit. Dokonči ho a potom pokračuj.');return;}if(typeof stopLiveMatch==='function')stopLiveMatch();$('#modal-backdrop').classList.remove('show','match-fullscreen');document.body.classList.remove('match-screen-open');if(state?.awaitingJobChoice)return;if(state?.pendingYouthGraduates?.length){showYouthGraduationPrompt();return;}if(state?.youthTryout?.status==='ready'&&state.youthTryout.promptPending){showYouthTryoutResults();}}
 function addNews(text){addNewsDetail('Klubová zpráva',text,null,'general');}
 function addNewsDetail(title,text,details=null,type='detail'){state.news.push({date:state.currentDate?fmtDate(state.currentDate):(state.phase==='regular'?`Kolo ${state.week}`:'Play-off'),title,text,details,type,read:false});if(state.news.length>120)state.news=state.news.slice(-120);}
 function updateStatPoints(p){p.stats.p=p.stats.g+p.stats.a;}
@@ -7093,15 +7130,14 @@ if(fsBtn){
 }
 (async function startWithCareerFile(){
  try{await restoreCareerFileOnStartup();}catch(err){console.warn('FLM career file startup restore skipped:',err);}
- try{await restoreCloudCareerOnStartup();}catch(err){console.warn('FLM cloud career startup restore skipped:',err);}
  try{initAiClubWorld(state);}catch(err){console.error('FLM AI-world initialization failed:',err);state.clubInfrastructure=state.clubInfrastructure||{};state.aiClubStaff=state.aiClubStaff||{};state.aiClubEconomy=state.aiClubEconomy||{};state.aiSponsors=state.aiSponsors||{};}
  try{if(state.phase==='playoffs'){ensurePostseasonRoots(state.currentDate);pruneDuplicateActiveSeries();}}catch(err){console.error('FLM postseason recovery failed:',err);}
  try{reconcileCurrentSeasonPlayerStats();}catch(err){console.error('FLM season-stat reconciliation failed:',err);}
  try{if(state?.seasonDone&&!state.seasonAwardsPublished)publishSeasonAwards();}catch(err){console.error('FLM season-awards migration failed:',err);}
  begin();
  careerShutdownPromptEnabled=true;
- if(!careerFileHandle)notify('Poslední kariéra se zálohuje v tomto prohlížeči. Pro přenosné ukládání vyber v Nastavení externí JSON soubor.');
-})();
+ showStartupAuthGate();
+})();;
 // Prohlížeč nedovoluje vlastní text ani tlačítko Uložit v potvrzení zavření; průběžná záloha chrání poslední stav.
 window.addEventListener('beforeunload',e=>{
  if(!careerShutdownPromptEnabled)return;
@@ -7115,11 +7151,11 @@ document.addEventListener('visibilitychange',()=>{
  if(document.visibilityState==='hidden'){
   if(careerSnapshotTimer){clearTimeout(careerSnapshotTimer);careerSnapshotTimer=0;writeCareerSnapshotNow(false);}
   if(careerFileHandle){clearTimeout(careerSaveTimer);careerSaveTimer=0;writeCareerFileNow(false,false);}
-  if(cloudSyncTimer&&readCloudSession()){clearTimeout(cloudSyncTimer);cloudSyncTimer=0;cloudUploadCareer(false,true);}
+  if(cloudAccessEnabledThisLaunch&&cloudSyncTimer&&readCloudSession()){clearTimeout(cloudSyncTimer);cloudSyncTimer=0;cloudUploadCareer(false,true);}
  }else{cloudCheckForUpdates(true);}
 });
 window.addEventListener('focus',()=>cloudCheckForUpdates(true));
-window.addEventListener('online',()=>{if(state?.setupComplete&&readCloudSession())scheduleCloudCareerSave(500);});
+window.addEventListener('online',()=>{if(cloudAccessEnabledThisLaunch&&state?.setupComplete&&readCloudSession())scheduleCloudCareerSave(500);});
 if('serviceWorker'in navigator&&/^https?:$/.test(location.protocol)){navigator.serviceWorker.register('./sw.js').catch(()=>{});} 
 /* === Dlouhé kariéry: konec sezóny, stárnutí, odchody do důchodu, sponzoři AI klubů === */
 function ensurePlayerAgingProfile(p){
