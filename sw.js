@@ -1,4 +1,4 @@
-const CACHE_NAME = 'flm27-v0953-no-team-edge';
+const CACHE_NAME = 'flm27-v0958-managed-team-only-results-layout';
 const CORE_ASSETS = ['./','./index.html'];
 self.addEventListener('install', event => {
   event.waitUntil(
