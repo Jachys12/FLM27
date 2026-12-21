@@ -1,4 +1,4 @@
-const CACHE_NAME = 'flm27-v0958-managed-team-only-results-layout';
+const CACHE_NAME = 'flm27-v0960-pp-sh-match-centre-champions';
 const CORE_ASSETS = ['./','./index.html'];
 self.addEventListener('install', event => {
   event.waitUntil(
